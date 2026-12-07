@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 84" role="img" aria-label="Medicare">
+  <rect x="8" y="8" width="68" height="68" rx="16" fill="#2059a8"/>
+  <g transform="rotate(-45 42 42)">
+    <path fill="#fff" d="M29 30h11v24H29a12 12 0 0 1 0-24zm15 0h11a12 12 0 0 1 0 24H44z"/>
+  </g>
+  <text x="87" y="58" fill="#fff" font-family="Arial, Helvetica, sans-serif" font-size="52" font-weight="700">Medicare</text>
+</svg>

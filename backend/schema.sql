@@ -1,0 +1,240 @@
+-- =====================================================================
+--  Medicine Management System for an Old Age Home  |  MySQL schema + seed
+--  Run:  mysql -u root -p < schema.sql
+--
+--  Rules baked into this schema (see API.md for the rest):
+--   * Nothing important is ever deleted. Use is_active = 0 instead.
+--   * Stock is counted in UNITS (tablets, capsules, ml...), not boxes.
+--     A dose uses prescriptions.quantity_per_dose units.
+--   * dose_logs.status is one of: pending, given, missed.
+--     A caregiver pressing "Not given" sets status = 'missed' + a note.
+--   * A caregiver may have at most 5 active residents. MySQL cannot
+--     enforce this cleanly, so the API checks it (409 CAREGIVER_FULL).
+--
+--  Seed logins (all use the password:  Password@123)
+--     manager@medcare.test    doctor@medcare.test
+--     priya@medcare.test      suresh@medcare.test   (caregivers)
+-- =====================================================================
+
+DROP DATABASE IF EXISTS medcare;
+CREATE DATABASE medcare CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE medcare;
+
+-- ---------------------------------------------------------------------
+--  TABLES
+-- ---------------------------------------------------------------------
+
+CREATE TABLE users (
+  id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name          VARCHAR(100) NOT NULL,
+  email         VARCHAR(150) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role          ENUM('manager','doctor','caregiver') NOT NULL,
+  is_active     TINYINT(1) NOT NULL DEFAULT 1,
+  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE residents (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name         VARCHAR(100) NOT NULL,
+  age          TINYINT UNSIGNED NOT NULL,
+  details      TEXT NULL,
+  allergies    VARCHAR(255) NULL,
+  caregiver_id INT UNSIGNED NULL,
+  is_active    TINYINT(1) NOT NULL DEFAULT 1,
+  created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_res_caregiver FOREIGN KEY (caregiver_id) REFERENCES users(id),
+  INDEX idx_res_caregiver (caregiver_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE medicines (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name            VARCHAR(120) NOT NULL,
+  unit            VARCHAR(20) NOT NULL DEFAULT 'tablet',
+  stock           INT UNSIGNED NOT NULL DEFAULT 0,
+  low_stock_limit INT UNSIGNED NOT NULL DEFAULT 10,
+  expiry_date     DATE NULL,
+  is_active       TINYINT(1) NOT NULL DEFAULT 1,
+  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+CREATE TABLE prescriptions (
+  id                INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  resident_id       INT UNSIGNED NOT NULL,
+  medicine_id       INT UNSIGNED NOT NULL,
+  doctor_id         INT UNSIGNED NOT NULL,
+  dosage            VARCHAR(50) NOT NULL,            -- e.g. '500 mg'
+  quantity_per_dose TINYINT UNSIGNED NOT NULL DEFAULT 1,
+  instructions      VARCHAR(255) NULL,               -- e.g. 'After food'
+  start_date        DATE NOT NULL,
+  end_date          DATE NULL,                       -- NULL = ongoing
+  is_active         TINYINT(1) NOT NULL DEFAULT 1,
+  created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_presc_resident FOREIGN KEY (resident_id) REFERENCES residents(id),
+  CONSTRAINT fk_presc_medicine FOREIGN KEY (medicine_id) REFERENCES medicines(id),
+  CONSTRAINT fk_presc_doctor   FOREIGN KEY (doctor_id)   REFERENCES users(id),
+  INDEX idx_presc_resident (resident_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE schedules (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  prescription_id INT UNSIGNED NOT NULL,
+  time_of_day     TIME NOT NULL,                     -- e.g. '08:00:00'
+  CONSTRAINT fk_sched_presc FOREIGN KEY (prescription_id) REFERENCES prescriptions(id) ON DELETE CASCADE,
+  UNIQUE KEY uq_sched (prescription_id, time_of_day)
+) ENGINE=InnoDB;
+
+CREATE TABLE dose_logs (
+  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  schedule_id  INT UNSIGNED NOT NULL,
+  scheduled_at DATETIME NOT NULL,                    -- the exact due time
+  status       ENUM('pending','given','missed') NOT NULL DEFAULT 'pending',
+  given_at     DATETIME NULL,
+  given_by     INT UNSIGNED NULL,
+  note         VARCHAR(255) NULL,                    -- reason when not given
+  CONSTRAINT fk_dose_sched FOREIGN KEY (schedule_id) REFERENCES schedules(id),
+  CONSTRAINT fk_dose_user  FOREIGN KEY (given_by)    REFERENCES users(id),
+  UNIQUE KEY uq_dose (schedule_id, scheduled_at),    -- cron can never create duplicates
+  INDEX idx_dose_status_time (status, scheduled_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE health_reports (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  resident_id INT UNSIGNED NOT NULL,
+  doctor_id   INT UNSIGNED NOT NULL,
+  notes       TEXT NOT NULL,
+  report_date DATE NOT NULL,
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_hr_resident FOREIGN KEY (resident_id) REFERENCES residents(id),
+  CONSTRAINT fk_hr_doctor   FOREIGN KEY (doctor_id)   REFERENCES users(id),
+  INDEX idx_hr_resident (resident_id)
+) ENGINE=InnoDB;
+
+-- ---------------------------------------------------------------------
+--  SEED DATA
+-- ---------------------------------------------------------------------
+
+-- Users (password for everyone: Password@123)
+INSERT INTO users (id, name, email, password_hash, role) VALUES
+ (1, 'Anita Rao',      'manager@medcare.test',  '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'manager'),
+ (2, 'Dr. Rahul Mehta','doctor@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'doctor'),
+ (3, 'Priya Nair',     'priya@medcare.test',    '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver'),
+ (4, 'Suresh Kumar',   'suresh@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver');
+
+-- Residents (1-5 -> Priya, 6-10 -> Suresh; exactly 5 each = the maximum)
+INSERT INTO residents (id, name, age, details, allergies, caregiver_id) VALUES
+ (1,  'Lakshmi Devi',     82, 'Room 101. Uses a walking stick.',            NULL,            3),
+ (2,  'Ramesh Iyer',      78, 'Room 102. Prefers medicines with water.',     NULL,            3),
+ (3,  'Savitri Bai',      85, 'Room 103. Hard of hearing, speak clearly.',   'Penicillin',    3),
+ (4,  'Mohan Das',        74, 'Room 104. Early riser.',                      NULL,            3),
+ (5,  'Kamala Rao',       80, 'Room 105. Short course of pain relief.',      NULL,            3),
+ (6,  'Abdul Rahman',     79, 'Room 201. Needs help with tablets.',          NULL,            4),
+ (7,  'Shanta Kumari',    88, 'Room 202. Wheelchair user.',                  NULL,            4),
+ (8,  'George Thomas',    76, 'Room 203.',                                   'Sulfa drugs',   4),
+ (9,  'Meera Menon',      83, 'Room 204. Takes evening medicine at bedtime.',NULL,            4),
+ (10, 'Venkatesh Gowda',  81, 'Room 205.',                                   NULL,            4);
+
+-- Medicines (units = tablets). Aspirin is deliberately LOW on stock and
+-- Calcium + Vitamin D3 expires soon, so those features can be demoed.
+INSERT INTO medicines (id, name, unit, stock, low_stock_limit, expiry_date) VALUES
+ (1,  'Paracetamol 500 mg',      'tablet', 120, 20, '2027-08-31'),
+ (2,  'Metformin 500 mg',        'tablet', 200, 30, '2027-05-31'),
+ (3,  'Amlodipine 5 mg',         'tablet', 150, 30, '2027-03-31'),
+ (4,  'Atorvastatin 10 mg',      'tablet', 100, 20, '2027-06-30'),
+ (5,  'Aspirin 75 mg',           'tablet',   8, 10, '2027-02-28'),
+ (6,  'Omeprazole 20 mg',        'capsule', 90, 20, '2027-04-30'),
+ (7,  'Levothyroxine 50 mcg',    'tablet',  60, 15, '2027-07-31'),
+ (8,  'Losartan 50 mg',          'tablet', 140, 30, '2027-09-30'),
+ (9,  'Calcium + Vitamin D3',    'tablet',  70, 15, '2026-12-20'),
+ (10, 'Vitamin B12 500 mcg',     'tablet',  80, 15, '2027-10-31');
+
+-- Prescriptions (all by Dr. Mehta; none conflict with the allergies above)
+INSERT INTO prescriptions (id, resident_id, medicine_id, doctor_id, dosage, quantity_per_dose, instructions, start_date, end_date) VALUES
+ (1,  1,  2,  2, '500 mg',    1, 'After food',    '2026-11-01', NULL),
+ (2,  1,  3,  2, '5 mg',      1, NULL,            '2026-11-01', NULL),
+ (3,  2,  5,  2, '75 mg',     1, 'After food',    '2026-11-01', NULL),
+ (4,  2,  4,  2, '10 mg',     1, 'At bedtime',    '2026-11-01', NULL),
+ (5,  3,  7,  2, '50 mcg',    1, 'Empty stomach', '2026-11-01', NULL),
+ (6,  3,  9,  2, '1 tablet',  1, 'After lunch',   '2026-11-01', NULL),
+ (7,  4,  8,  2, '50 mg',     1, NULL,            '2026-11-01', NULL),
+ (8,  5,  1,  2, '500 mg',    1, 'Only if needed for pain; max 3 a day', '2026-11-28', '2026-12-05'),
+ (9,  6,  6,  2, '20 mg',     1, 'Before breakfast', '2026-11-01', NULL),
+ (10, 6,  2,  2, '500 mg',    1, 'After food',    '2026-11-01', NULL),
+ (11, 7,  10, 2, '500 mcg',   1, NULL,            '2026-11-01', NULL),
+ (12, 8,  3,  2, '5 mg',      1, NULL,            '2026-11-01', NULL),
+ (13, 9,  4,  2, '10 mg',     1, 'At bedtime',    '2026-11-01', NULL),
+ (14, 10, 8,  2, '50 mg',     1, NULL,            '2026-11-01', NULL);
+
+-- Schedules (ids are assigned in this order: 1..18)
+INSERT INTO schedules (id, prescription_id, time_of_day) VALUES
+ (1,  1,  '08:00:00'), (2,  1,  '20:00:00'),
+ (3,  2,  '08:00:00'),
+ (4,  3,  '09:00:00'),
+ (5,  4,  '21:00:00'),
+ (6,  5,  '06:30:00'),
+ (7,  6,  '13:00:00'),
+ (8,  7,  '08:00:00'),
+ (9,  8,  '08:00:00'), (10, 8,  '14:00:00'), (11, 8,  '20:00:00'),
+ (12, 9,  '07:30:00'),
+ (13, 10, '08:00:00'), (14, 10, '20:00:00'),
+ (15, 11, '09:00:00'),
+ (16, 12, '08:00:00'),
+ (17, 13, '21:00:00'),
+ (18, 14, '08:00:00');
+
+-- A little history for 30 Nov 2026 so the missed-dose log has something
+-- to show on day one. The cron job creates all future rows.
+INSERT INTO dose_logs (schedule_id, scheduled_at, status, given_at, given_by, note) VALUES
+ (1,  '2026-11-30 08:00:00', 'given',  '2026-11-30 08:05:00', 3, NULL),
+ (2,  '2026-11-30 20:00:00', 'given',  '2026-11-30 20:10:00', 3, NULL),
+ (3,  '2026-11-30 08:00:00', 'given',  '2026-11-30 08:05:00', 3, NULL),
+ (4,  '2026-11-30 09:00:00', 'missed', NULL, NULL, 'Resident refused the tablet'),
+ (6,  '2026-11-30 06:30:00', 'missed', NULL, NULL, 'Resident was still asleep'),
+ (8,  '2026-11-30 08:00:00', 'given',  '2026-11-30 08:15:00', 3, NULL),
+ (12, '2026-11-30 07:30:00', 'given',  '2026-11-30 07:35:00', 4, NULL),
+ (13, '2026-11-30 08:00:00', 'given',  '2026-11-30 08:05:00', 4, NULL),
+ (14, '2026-11-30 20:00:00', 'given',  '2026-11-30 20:05:00', 4, NULL),
+ (16, '2026-11-30 08:00:00', 'missed', NULL, NULL, NULL);
+
+INSERT INTO health_reports (resident_id, doctor_id, notes, report_date) VALUES
+ (1, 2, 'Blood sugar stable on current Metformin dose. Review again in 4 weeks.', '2026-11-25'),
+ (3, 2, 'Thyroid medicine continued. Advised calcium supplement after lunch.',     '2026-11-25');
+
+-- ---------------------------------------------------------------------
+--  HANDY QUERIES (reference for the API code)
+-- ---------------------------------------------------------------------
+
+-- 1) Medicines that are low on stock
+--    SELECT * FROM medicines WHERE is_active = 1 AND stock <= low_stock_limit;
+
+-- 2) Medicines expiring within 30 days
+--    SELECT * FROM medicines
+--     WHERE is_active = 1 AND expiry_date IS NOT NULL
+--       AND expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY);
+
+-- 3) A caregiver's doses that are due (next 15 min) or overdue (:caregiver_id)
+--    SELECT d.id, d.scheduled_at, r.name AS resident_name, m.name AS medicine_name,
+--           p.dosage, p.quantity_per_dose, p.instructions
+--      FROM dose_logs d
+--      JOIN schedules s      ON s.id = d.schedule_id
+--      JOIN prescriptions p  ON p.id = s.prescription_id
+--      JOIN residents r      ON r.id = p.resident_id
+--      JOIN medicines m      ON m.id = p.medicine_id
+--     WHERE r.caregiver_id = :caregiver_id
+--       AND d.status = 'pending'
+--       AND d.scheduled_at <= DATE_ADD(NOW(), INTERVAL 15 MINUTE)
+--     ORDER BY d.scheduled_at;
+
+-- 4) Daily cron (00:00): create today's pending doses
+--    INSERT IGNORE INTO dose_logs (schedule_id, scheduled_at)
+--    SELECT s.id, TIMESTAMP(CURDATE(), s.time_of_day)
+--      FROM schedules s
+--      JOIN prescriptions p ON p.id = s.prescription_id
+--     WHERE p.is_active = 1
+--       AND p.start_date <= CURDATE()
+--       AND (p.end_date IS NULL OR p.end_date >= CURDATE());
+--    (the UNIQUE KEY uq_dose makes INSERT IGNORE safe to re-run)
+
+-- 5) Every-minute cron: mark overdue doses as missed (30 min grace)
+--    UPDATE dose_logs SET status = 'missed', note = COALESCE(note, 'Not given in time')
+--     WHERE status = 'pending' AND scheduled_at < DATE_SUB(NOW(), INTERVAL 30 MINUTE);

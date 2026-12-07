@@ -1,0 +1,88 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import api, { errorMessage } from '../api';
+import { useToast } from './Toast';
+import ResidentForm from './ResidentForm';
+import '../pages/people.css';
+
+// Searchable list of residents. Used by the manager and by the doctor.
+//   <ResidentList basePath="/manager/residents" canAdd />
+export default function ResidentList({ basePath, canAdd = false }) {
+  const toast = useToast();
+  const [residents, setResidents] = useState(null);
+  const [search, setSearch] = useState('');
+  const [error, setError] = useState('');
+  const [adding, setAdding] = useState(false);
+  const [caregivers, setCaregivers] = useState([]);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // Load (and re-load while typing in the search box, after a short pause)
+  useEffect(() => {
+    let cancelled = false; // ignore answers that arrive late for an old search
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.get('/residents', { params: search.trim() ? { search: search.trim() } : {} });
+        if (!cancelled) { setResidents(res.data); setError(''); }
+      } catch (err) {
+        if (!cancelled) setError(errorMessage(err));
+      }
+    }, 250);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [search, reloadKey]);
+
+  // The caregiver picker in the add form needs the caregiver list
+  async function openAddForm() {
+    try {
+      const res = await api.get('/users', { params: { role: 'caregiver' } });
+      setCaregivers(res.data.filter((c) => c.is_active));
+      setAdding(true);
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  }
+
+  async function createResident(payload) {
+    await api.post('/residents', payload); // errors are shown by the form
+    toast(`${payload.name} was added`);
+    setAdding(false);
+    setReloadKey((k) => k + 1);
+  }
+
+  return (
+    <section>
+      <div className="page-head">
+        <h2>Residents</h2>
+        {canAdd && !adding && <button className="btn btn-primary btn-small" onClick={openAddForm}>+ Add</button>}
+      </div>
+
+      {adding && (
+        <ResidentForm caregivers={caregivers} submitLabel="Add resident"
+                      onSubmit={createResident} onCancel={() => setAdding(false)} />
+      )}
+
+      <input className="search" type="search" placeholder="Search by name" value={search}
+             onChange={(e) => setSearch(e.target.value)} aria-label="Search residents" />
+
+      {error && <div className="error-box" role="alert">{error}</div>}
+      {residents === null && !error && <p className="muted">Loading...</p>}
+      {residents && residents.length === 0 && (
+        <div className="empty"><p className="muted">{search ? 'No residents match your search.' : 'No residents yet.'}</p></div>
+      )}
+
+      {residents && residents.map((r) => (
+        <Link key={r.id} to={`${basePath}/${r.id}`} className="card card-link">
+          <div className="card-top">
+            <div>
+              <h3>{r.name}</h3>
+              <span className="muted small">Age {r.age}</span>
+            </div>
+            {r.caregiver_name
+              ? <span className="tag">{r.caregiver_name}</span>
+              : <span className="tag tag-warn">No caregiver</span>}
+          </div>
+          {r.allergies && <span className="tag tag-bad">Allergy: {r.allergies}</span>}
+        </Link>
+      ))}
+    </section>
+  );
+}

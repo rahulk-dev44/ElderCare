@@ -1,0 +1,19 @@
+/* Missed-dose log + doctor home. Builds on styles.css and people.css */
+
+/* 5 tabs on a phone: a little smaller so none of them gets cut off.
+   (nav.tabbar a is more specific than the rule in styles.css, so it always wins) */
+nav.tabbar a { font-size: 0.85rem; padding-left: 0.2rem; padding-right: 0.2rem; }
+
+.date-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.day-head { margin: 1.1rem 0 0.2rem; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; }
+.missed-item { background: #fff; border-radius: 12px; padding: 0.8rem 1rem; margin: 0.5rem 0; border-left: 6px solid var(--bad); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+.missed-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.missed-time { font-weight: 800; font-size: 1.1rem; }
+.missed-item h3 { font-size: 1.02rem; margin: 0.15rem 0 0; }
+.missed-item h3 a { color: var(--teal-d); text-decoration: none; }
+.missed-item h3 a:hover { text-decoration: underline; }
+.summary-line { margin: 0.6rem 0 0; font-weight: 600; }
+.actions-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; margin-top: 0.8rem; }
+.actions-grid a { text-align: center; text-decoration: none; padding: 0.8rem 0.3rem; font-size: 0.92rem; }
+.attention-list { margin: 0.4rem 0 0; padding-left: 1.1rem; }
+.attention-list li { margin: 0.2rem 0; }

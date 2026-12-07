@@ -1,0 +1,148 @@
+// Person C: medicine inventory. Follows API.md section 6.
+// Stock is counted in UNITS (tablets, capsules ...). It only changes by
+// restocking (here) or by giving a dose (doses.js).
+const express = require('express');
+const pool = require('../config/db');
+const { authenticate, requireRole } = require('../middleware/auth');
+const { badRequest, notFound, conflict, asyncHandler } = require('../utils/errors');
+const { isValidDate, str, parseId } = require('../utils/validate');
+
+const router = express.Router();
+
+// is_low_stock and expires_soon are worked out here, never stored
+const MED_SELECT = `
+  SELECT id, name, unit, stock, low_stock_limit, expiry_date, is_active,
+         (stock <= low_stock_limit) AS is_low_stock,
+         (expiry_date IS NOT NULL AND expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)) AS expires_soon
+    FROM medicines`;
+
+// Key order matches the example in API.md
+const toMedicine = (r) => ({
+  id: r.id, name: r.name, unit: r.unit, stock: r.stock, low_stock_limit: r.low_stock_limit,
+  expiry_date: r.expiry_date, is_low_stock: !!r.is_low_stock, expires_soon: !!r.expires_soon,
+  is_active: !!r.is_active,
+});
+
+async function loadMedicine(id) {
+  const [rows] = await pool.query(`${MED_SELECT} WHERE id = ?`, [id]);
+  return rows.length ? toMedicine(rows[0]) : null;
+}
+
+// A whole number >= 0 (for stock and low_stock_limit)
+function wholeNumber(value, label) {
+  const n = Number(value);
+  if (value === null || value === '' || typeof value === 'boolean' || Array.isArray(value)
+      || !Number.isInteger(n) || n < 0 || n > 1000000) {
+    throw badRequest(`${label} must be a whole number from 0 to 1000000`);
+  }
+  return n;
+}
+
+function validName(value) {
+  const name = str(value);
+  if (!name || name.length > 120) throw badRequest('name is required (max 120 characters)');
+  return name;
+}
+
+function validUnit(value) {
+  const unit = str(value);
+  if (!unit || unit.length > 20) throw badRequest('unit must be 1 to 20 characters (e.g. tablet, capsule, ml)');
+  return unit;
+}
+
+// null / '' -> null (no expiry), otherwise it must be a real date
+function validExpiry(value) {
+  if (value === null || value === '') return null;
+  if (!isValidDate(value)) throw badRequest('expiry_date must be a real date (YYYY-MM-DD)');
+  return value;
+}
+
+// GET /api/medicines?search=para   (any role, active medicines)
+// The manager may add &include_inactive=true to also see deactivated medicines.
+router.get('/', authenticate, asyncHandler(async (req, res) => {
+  const where = [];
+  const params = [];
+  const withInactive = req.user.role === 'manager' && req.query.include_inactive === 'true';
+  if (!withInactive) where.push('is_active = 1');
+
+  const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  if (search) { where.push('name LIKE ?'); params.push(`%${search}%`); }
+
+  const [rows] = await pool.query(
+    `${MED_SELECT} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY name`, params);
+  res.json(rows.map(toMedicine));
+}));
+
+// GET /api/medicines/alerts   (manager)
+router.get('/alerts', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
+  const [low] = await pool.query(`${MED_SELECT} WHERE is_active = 1 AND stock <= low_stock_limit ORDER BY stock, name`);
+  const [soon] = await pool.query(
+    `${MED_SELECT} WHERE is_active = 1 AND expiry_date IS NOT NULL
+        AND expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY) ORDER BY expiry_date, name`);
+  res.json({ low_stock: low.map(toMedicine), expiring_soon: soon.map(toMedicine) });
+}));
+
+// POST /api/medicines   (manager)
+router.post('/', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
+  const b = req.body;
+  const name = validName(b.name);
+  if (b.stock === undefined) throw badRequest('stock is required');
+  const stock = wholeNumber(b.stock, 'stock');
+  const unit = b.unit === undefined || b.unit === null || b.unit === '' ? 'tablet' : validUnit(b.unit);
+  const limit = b.low_stock_limit === undefined ? 10 : wholeNumber(b.low_stock_limit, 'low_stock_limit');
+  const expiry = b.expiry_date === undefined ? null : validExpiry(b.expiry_date);
+
+  const [result] = await pool.query(
+    'INSERT INTO medicines (name, unit, stock, low_stock_limit, expiry_date) VALUES (?, ?, ?, ?, ?)',
+    [name, unit, stock, limit, expiry]);
+  res.status(201).json(await loadMedicine(result.insertId));
+}));
+
+// PATCH /api/medicines/:id   (manager)  any of: name, unit, low_stock_limit, expiry_date, is_active
+router.patch('/:id', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'medicine id');
+  const b = req.body;
+  if (b.stock !== undefined) throw badRequest('Stock cannot be changed here. Use POST /medicines/:id/restock');
+
+  const sets = [];
+  const vals = [];
+  if (b.name !== undefined) { sets.push('name = ?'); vals.push(validName(b.name)); }
+  if (b.unit !== undefined) { sets.push('unit = ?'); vals.push(validUnit(b.unit)); }
+  if (b.low_stock_limit !== undefined) { sets.push('low_stock_limit = ?'); vals.push(wholeNumber(b.low_stock_limit, 'low_stock_limit')); }
+  if (b.expiry_date !== undefined) { sets.push('expiry_date = ?'); vals.push(validExpiry(b.expiry_date)); }
+  if (b.is_active !== undefined) {
+    if (typeof b.is_active !== 'boolean') throw badRequest('is_active must be true or false');
+    sets.push('is_active = ?'); vals.push(b.is_active ? 1 : 0);
+  }
+  if (!sets.length) throw badRequest('Nothing to update');
+
+  if (!(await loadMedicine(id))) throw notFound('Medicine not found');
+
+  // A medicine that is still prescribed must not disappear from the prescribe list
+  if (b.is_active === false) {
+    const [[used]] = await pool.query(
+      'SELECT COUNT(*) AS n FROM prescriptions WHERE medicine_id = ? AND is_active = 1', [id]);
+    if (Number(used.n) > 0) {
+      throw conflict('CONFLICT', `This medicine is used in ${used.n} active prescription(s). Stop them first.`);
+    }
+  }
+
+  await pool.query(`UPDATE medicines SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
+  res.json(await loadMedicine(id));
+}));
+
+// POST /api/medicines/:id/restock   (manager)  body: { quantity }
+router.post('/:id/restock', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'medicine id');
+  const q = Number(req.body.quantity);
+  if (req.body.quantity === null || req.body.quantity === '' || typeof req.body.quantity === 'boolean'
+      || !Number.isInteger(q) || q < 1 || q > 100000) {
+    throw badRequest('quantity must be a whole number from 1 to 100000');
+  }
+  // one atomic UPDATE: safe even if a caregiver gives a dose at the same moment
+  const [result] = await pool.query('UPDATE medicines SET stock = stock + ? WHERE id = ?', [q, id]);
+  if (result.affectedRows === 0) throw notFound('Medicine not found');
+  res.json(await loadMedicine(id));
+}));
+
+module.exports = router;

@@ -1,0 +1,181 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import api, { errorMessage } from '../../api';
+import { useToast } from '../../components/Toast';
+import '../people.css';
+import '../medicine.css';
+
+const PRESETS = [
+  { label: 'Once a day', times: ['08:00'] },
+  { label: 'Twice a day', times: ['08:00', '20:00'] },
+  { label: 'Three times a day', times: ['08:00', '14:00', '20:00'] },
+];
+const GENERIC_WORDS = ['drug', 'drugs', 'allergy', 'allergies', 'medicine', 'medicines', 'food', 'foods'];
+
+// Words from the resident's allergy text that also appear in the medicine's name
+function allergyMatches(allergies, medicineName) {
+  if (!allergies || !medicineName) return [];
+  const name = medicineName.toLowerCase();
+  const words = allergies.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !GENERIC_WORDS.includes(w));
+  return words.filter((w) => name.includes(w));
+}
+
+// Step 2: the prescription form for one resident (doctor only).
+export default function Prescribe() {
+  const { residentId } = useParams();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const today = new Date().toLocaleDateString('en-CA');
+
+  const [resident, setResident] = useState(null);
+  const [medicines, setMedicines] = useState([]);
+  const [loadError, setLoadError] = useState('');
+
+  const [medicineId, setMedicineId] = useState('');
+  const [dosage, setDosage] = useState('');
+  const [quantity, setQuantity] = useState(1);
+  const [instructions, setInstructions] = useState('');
+  const [startDate, setStartDate] = useState(today);
+  const [endDate, setEndDate] = useState('');
+  const [times, setTimes] = useState(['08:00']);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    Promise.all([api.get(`/residents/${residentId}`), api.get('/medicines')])
+      .then(([r, m]) => { setResident(r.data); setMedicines(m.data); })
+      .catch((err) => setLoadError(errorMessage(err)));
+  }, [residentId]);
+
+  const medicine = medicines.find((m) => String(m.id) === medicineId);
+  const matches = allergyMatches(resident?.allergies, medicine?.name);
+  const alreadyOn = resident?.prescriptions.find((p) => String(p.medicine_id) === medicineId);
+
+  const setTimeAt = (i, value) => setTimes(times.map((t, idx) => (idx === i ? value : t)));
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    setError('');
+    if (times.some((t) => !t)) return setError('Please fill in every time, or remove the empty one');
+    if (new Set(times).size !== times.length) return setError('The same time is listed twice');
+
+    setBusy(true);
+    try {
+      await api.post('/prescriptions', {
+        resident_id: Number(residentId),
+        medicine_id: Number(medicineId),
+        dosage: dosage.trim(),
+        quantity_per_dose: Number(quantity),
+        instructions: instructions.trim() || null,
+        start_date: startDate,
+        end_date: endDate || null,
+        times,
+      });
+      toast(`Prescription saved for ${resident.name}`);
+      navigate(`/doctor/residents/${residentId}`);
+    } catch (err) {
+      setError(errorMessage(err)); // e.g. DUPLICATE_PRESCRIPTION
+      setBusy(false);
+    }
+  }
+
+  if (loadError) {
+    return (
+      <section>
+        <Link className="back" to="/doctor/prescribe">&larr; Choose resident</Link>
+        <div className="error-box" role="alert">{loadError}</div>
+      </section>
+    );
+  }
+  if (!resident) return <p className="muted">Loading...</p>;
+
+  return (
+    <section>
+      <Link className="back" to="/doctor/prescribe">&larr; Choose resident</Link>
+      <h2>Prescribe for {resident.name}</h2>
+      <p className="muted small">Age {resident.age}</p>
+      {resident.allergies && <div className="allergy-box">Allergy: {resident.allergies}</div>}
+
+      {resident.prescriptions.length > 0 && (
+        <p className="muted small" style={{ marginTop: '0.6rem' }}>
+          Already taking: {resident.prescriptions.map((p) => p.medicine_name).join(', ')}
+        </p>
+      )}
+
+      <form className="form-card" onSubmit={handleSubmit}>
+        <label htmlFor="pf-med">Medicine</label>
+        <select id="pf-med" value={medicineId} onChange={(e) => setMedicineId(e.target.value)} required>
+          <option value="" disabled>Choose a medicine</option>
+          {medicines.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name} ({m.stock} in stock{m.stock === 0 ? ', out of stock' : m.is_low_stock ? ', low' : ''})
+            </option>
+          ))}
+        </select>
+
+        {matches.length > 0 && (
+          <div className="allergy-box" role="alert">
+            Possible allergy match ({matches.join(', ')}). Please check before prescribing.
+          </div>
+        )}
+        {alreadyOn && <div className="warn-box">{resident.name} already has an active prescription for this medicine.</div>}
+        {medicine && medicine.stock === 0 && <div className="warn-box">This medicine is out of stock. Doses cannot be given until it is restocked.</div>}
+
+        <div className="two-col">
+          <div>
+            <label htmlFor="pf-dose">Dosage</label>
+            <input id="pf-dose" value={dosage} maxLength={50} placeholder="e.g. 500 mg"
+                   onChange={(e) => setDosage(e.target.value)} required />
+          </div>
+          <div>
+            <label htmlFor="pf-qty">Units per dose</label>
+            <input id="pf-qty" type="number" inputMode="numeric" min={1} max={20} value={quantity}
+                   onChange={(e) => setQuantity(e.target.value)} required />
+          </div>
+        </div>
+        <p className="hint">"Units per dose" is how many {medicine?.unit || 'tablet'}s are taken each time. Stock goes down by this amount.</p>
+
+        <label htmlFor="pf-ins">Instructions (optional)</label>
+        <input id="pf-ins" value={instructions} maxLength={255} placeholder="e.g. After food"
+               onChange={(e) => setInstructions(e.target.value)} />
+
+        <div className="two-col">
+          <div>
+            <label htmlFor="pf-start">Start date</label>
+            <input id="pf-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
+          </div>
+          <div>
+            <label htmlFor="pf-end">End date (optional)</label>
+            <input id="pf-end" type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} />
+          </div>
+        </div>
+        <p className="hint">Leave the end date empty if the medicine is ongoing.</p>
+
+        <label>Times each day</label>
+        <div className="presets">
+          {PRESETS.map((p) => (
+            <button key={p.label} type="button" className="chip" onClick={() => setTimes(p.times)}>{p.label}</button>
+          ))}
+        </div>
+        {times.map((t, i) => (
+          <div key={i} className="time-row">
+            <input type="time" value={t} onChange={(e) => setTimeAt(i, e.target.value)} aria-label={`Time ${i + 1}`} required />
+            {times.length > 1 && (
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => setTimes(times.filter((_, idx) => idx !== i))}>Remove</button>
+            )}
+          </div>
+        ))}
+        {times.length < 12 && (
+          <button type="button" className="btn btn-outline btn-small" onClick={() => setTimes([...times, ''])}>+ Add another time</button>
+        )}
+
+        {error && <div className="error-box" role="alert">{error}</div>}
+
+        <div className="row-actions">
+          <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Saving...' : 'Save prescription'}</button>
+          <Link className="btn btn-ghost" to={`/doctor/residents/${residentId}`} style={{ textAlign: 'center', textDecoration: 'none', lineHeight: '1.6' }}>Cancel</Link>
+        </div>
+      </form>
+    </section>
+  );
+}

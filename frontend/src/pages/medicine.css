@@ -1,0 +1,19 @@
+/* Person C's styles (inventory + prescribe). Builds on styles.css and people.css */
+.stock-line { display: flex; align-items: baseline; gap: 0.4rem; margin: 0.4rem 0 0; }
+.stock-num { font-size: 1.9rem; font-weight: 800; }
+.stock-num.low { color: var(--warn); }
+.stock-num.out { color: var(--bad); }
+.stock-unit { color: var(--muted); }
+.restock-row { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.7rem; flex-wrap: wrap; }
+.restock-row input { width: 140px; }
+.quick { display: flex; gap: 0.4rem; margin-top: 0.5rem; flex-wrap: wrap; }
+.time-row { display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.5rem; }
+.time-row input { flex: 1; }
+.presets { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 0.4rem 0; }
+.warn-box { background: var(--warn-l); color: var(--warn); padding: 0.6rem 0.8rem; border-radius: 10px; font-weight: 600; margin-top: 0.6rem; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+
+/* Outline and danger buttons lost their border because styles.css (.btn { border: 0 })
+   is loaded after people.css. Two classes beat one, so these always win. */
+.btn.btn-outline { border: 2px solid var(--teal); }
+.btn.btn-danger { border: 2px solid var(--bad); }

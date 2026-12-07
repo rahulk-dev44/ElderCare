@@ -1,0 +1,102 @@
+// Person B: staff accounts. Follows API.md section 4. Manager only.
+const express = require('express');
+const bcrypt = require('bcrypt');
+const pool = require('../config/db');
+const { authenticate, requireRole } = require('../middleware/auth');
+const { badRequest, forbidden, notFound, conflict, asyncHandler } = require('../utils/errors');
+const { isEmail, str, parseId } = require('../utils/validate');
+
+const router = express.Router();
+router.use(authenticate, requireRole('manager')); // every route in this file is manager-only
+
+const toUser = (row) => ({
+  id: row.id, name: row.name, email: row.email, role: row.role, is_active: !!row.is_active,
+});
+
+// GET /api/users?role=caregiver
+// Lists doctors and caregivers (manager accounts are not managed here).
+router.get('/', asyncHandler(async (req, res) => {
+  const role = req.query.role;
+  if (role !== undefined && !['doctor', 'caregiver'].includes(role)) {
+    throw badRequest("role must be 'doctor' or 'caregiver'");
+  }
+  const [rows] = await pool.query(
+    `SELECT u.id, u.name, u.email, u.role, u.is_active,
+            (SELECT COUNT(*) FROM residents r WHERE r.caregiver_id = u.id AND r.is_active = 1) AS resident_count
+       FROM users u
+      WHERE u.role IN ('doctor', 'caregiver') AND (? IS NULL OR u.role = ?)
+      ORDER BY u.is_active DESC, u.role, u.name`,
+    [role ?? null, role ?? null]);
+
+  res.json(rows.map((r) => {
+    const user = toUser(r);
+    if (r.role === 'caregiver') user.resident_count = Number(r.resident_count);
+    return user;
+  }));
+}));
+
+// POST /api/users
+router.post('/', asyncHandler(async (req, res) => {
+  const name = str(req.body.name);
+  const email = str(req.body.email).toLowerCase();
+  const password = typeof req.body.password === 'string' ? req.body.password : '';
+  const role = req.body.role;
+
+  if (!name || name.length > 100) throw badRequest('name is required (max 100 characters)');
+  if (!isEmail(email)) throw badRequest('A valid email is required');
+  if (password.length < 8 || password.length > 72) throw badRequest('password must be 8 to 72 characters');
+  if (!['doctor', 'caregiver'].includes(role)) throw badRequest("role must be 'doctor' or 'caregiver'");
+
+  const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [email]);
+  if (existing.length) throw conflict('EMAIL_EXISTS', 'A user with this email already exists');
+
+  const hash = await bcrypt.hash(password, 10);
+  let result;
+  try {
+    [result] = await pool.query(
+      'INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)',
+      [name, email, hash, role]);
+  } catch (err) {
+    // two people creating the same email at the same moment
+    if (err.code === 'ER_DUP_ENTRY') throw conflict('EMAIL_EXISTS', 'A user with this email already exists');
+    throw err;
+  }
+
+  const [rows] = await pool.query('SELECT id, name, email, role, is_active FROM users WHERE id = ?', [result.insertId]);
+  res.status(201).json(toUser(rows[0]));
+}));
+
+// PATCH /api/users/:id   body: any of { name, is_active }
+router.patch('/:id', asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'user id');
+
+  const [found] = await pool.query('SELECT id, name, email, role, is_active FROM users WHERE id = ?', [id]);
+  if (!found.length) throw notFound('User not found');
+  const user = found[0];
+  if (!['doctor', 'caregiver'].includes(user.role)) throw forbidden('Manager accounts cannot be changed here');
+
+  const sets = [];
+  const vals = [];
+
+  if (req.body.name !== undefined) {
+    const name = str(req.body.name);
+    if (!name || name.length > 100) throw badRequest('name must be 1 to 100 characters');
+    sets.push('name = ?'); vals.push(name);
+  }
+  if (req.body.is_active !== undefined) {
+    if (typeof req.body.is_active !== 'boolean') throw badRequest('is_active must be true or false');
+    if (req.body.is_active === false && user.role === 'caregiver') {
+      const [[c]] = await pool.query(
+        'SELECT COUNT(*) AS n FROM residents WHERE caregiver_id = ? AND is_active = 1', [id]);
+      if (Number(c.n) > 0) throw conflict('CONFLICT', 'Reassign their residents first');
+    }
+    sets.push('is_active = ?'); vals.push(req.body.is_active ? 1 : 0);
+  }
+  if (!sets.length) throw badRequest('Nothing to update (send name and/or is_active)');
+
+  await pool.query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
+  const [rows] = await pool.query('SELECT id, name, email, role, is_active FROM users WHERE id = ?', [id]);
+  res.json(toUser(rows[0]));
+}));
+
+module.exports = router;

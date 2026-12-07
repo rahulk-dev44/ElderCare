@@ -1,0 +1,240 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import api, { errorMessage } from '../../api';
+import { useAuth } from '../../auth/AuthContext';
+import { useToast } from '../../components/Toast';
+import ResidentForm from '../../components/ResidentForm';
+import StopPrescriptionButton from '../../components/StopPrescriptionButton';
+import { medLabel } from '../../utils';
+import '../people.css';
+
+// '2026-12-05' -> '5 Dec 2026'
+function niceDate(d) {
+  if (!d) return '';
+  return new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+// One resident: details, allergies, current prescriptions and health reports.
+// Used under /manager/residents/:id and /doctor/residents/:id.
+//   manager can: edit, change caregiver, deactivate
+//   doctor  can: add a health report
+export default function ResidentDetail() {
+  const { id } = useParams();
+  const { user } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const isManager = user.role === 'manager';
+  const isDoctor = user.role === 'doctor';
+  const backPath = isManager ? '/manager/residents' : '/doctor/residents';
+
+  const [resident, setResident] = useState(null);
+  const [reports, setReports] = useState([]);
+  const [error, setError] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [caregivers, setCaregivers] = useState([]);
+  const [newCaregiver, setNewCaregiver] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const [r, h] = await Promise.all([
+        api.get(`/residents/${id}`),
+        api.get(`/residents/${id}/health-reports`),
+      ]);
+      setResident(r.data);
+      setReports(h.data);
+      setNewCaregiver(r.data.caregiver_id ? String(r.data.caregiver_id) : '');
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, [id]);
+
+  useEffect(() => { load(); }, [load]);
+
+  // The manager needs the caregiver list for the "change caregiver" picker
+  useEffect(() => {
+    if (!isManager) return;
+    api.get('/users', { params: { role: 'caregiver' } })
+      .then((res) => setCaregivers(res.data.filter((c) => c.is_active)))
+      .catch(() => {});
+  }, [isManager]);
+
+  async function saveEdit(payload) {
+    await api.patch(`/residents/${id}`, payload);
+    toast('Resident updated');
+    setEditing(false);
+    load();
+  }
+
+  async function changeCaregiver() {
+    if (!newCaregiver) return;
+    try {
+      await api.put(`/residents/${id}/caregiver`, { caregiver_id: Number(newCaregiver) });
+      toast('Caregiver changed');
+      load();
+    } catch (err) {
+      toast(errorMessage(err), 'error'); // e.g. CAREGIVER_FULL
+      load();
+    }
+  }
+
+  async function setActive(active) {
+    if (!active && !window.confirm(`Deactivate ${resident.name}? They will disappear from the lists and no new doses will be created.`)) return;
+    try {
+      await api.patch(`/residents/${id}`, { is_active: active });
+      toast(active ? 'Resident reactivated' : 'Resident deactivated');
+      if (active) load(); else navigate(backPath);
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  }
+
+  if (error) {
+    return (
+      <section>
+        <Link className="back" to={backPath}>&larr; Residents</Link>
+        <div className="error-box" role="alert">{error}</div>
+      </section>
+    );
+  }
+  if (!resident) return <p className="muted">Loading...</p>;
+
+  return (
+    <section>
+      <Link className="back" to={backPath}>&larr; Residents</Link>
+
+      {editing ? (
+        <ResidentForm initial={resident} submitLabel="Save changes" onSubmit={saveEdit} onCancel={() => setEditing(false)} />
+      ) : (
+        <div className="card">
+          <div className="card-top">
+            <h2>{resident.name}</h2>
+            {!resident.is_active && <span className="tag tag-muted">Inactive</span>}
+          </div>
+          <p className="kv"><span>Age:</span> {resident.age}</p>
+          <p className="kv"><span>Caregiver:</span> {resident.caregiver_name || 'Not assigned'}</p>
+          {resident.details && <p className="kv"><span>Details:</span> {resident.details}</p>}
+          {resident.allergies && <div className="allergy-box">Allergy: {resident.allergies}</div>}
+
+          {isManager && (
+            <div className="row-actions">
+              <button className="btn btn-outline btn-small" onClick={() => setEditing(true)}>Edit</button>
+              {resident.is_active
+                ? <button className="btn btn-danger btn-small" onClick={() => setActive(false)}>Deactivate</button>
+                : <button className="btn btn-outline btn-small" onClick={() => setActive(true)}>Reactivate</button>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!editing && (
+        <Link className="btn btn-outline btn-small" to={`${backPath}/${resident.id}/history`}
+              style={{ display: 'block', textAlign: 'center', textDecoration: 'none', margin: '0.8rem 0' }}>View dose history</Link>
+      )}
+
+      {isManager && !editing && (
+        <div className="card">
+          <h3>Change caregiver</h3>
+          <div className="inline-select">
+            <select value={newCaregiver} onChange={(e) => setNewCaregiver(e.target.value)} aria-label="Caregiver">
+              <option value="" disabled>Choose a caregiver</option>
+              {caregivers.map((c) => {
+                const isCurrent = c.id === resident.caregiver_id;
+                const full = c.resident_count >= 5 && !isCurrent;
+                return (
+                  <option key={c.id} value={c.id} disabled={full}>
+                    {c.name} ({c.resident_count}/5){full ? ' - full' : ''}
+                  </option>
+                );
+              })}
+            </select>
+            <button className="btn btn-primary btn-small" onClick={changeCaregiver}
+                    disabled={!newCaregiver || Number(newCaregiver) === resident.caregiver_id}>Change</button>
+          </div>
+        </div>
+      )}
+
+      <div className="card">
+        <h3>Current medicines</h3>
+        {resident.prescriptions.length === 0 && <p className="muted">No active prescriptions.</p>}
+        {resident.prescriptions.map((p) => (
+          <div key={p.id} className="rx">
+            <strong>{medLabel(p)}</strong>
+            <div>
+              {p.times.map((t) => <span key={t} className="tag">{t}</span>)}
+            </div>
+            {p.instructions && <p className="muted small">{p.instructions}</p>}
+            <p className="muted small">
+              From {niceDate(p.start_date)}{p.end_date ? ` to ${niceDate(p.end_date)}` : ', ongoing'}
+            </p>
+            {isDoctor && <StopPrescriptionButton prescription={p} onStopped={load} />}
+          </div>
+        ))}
+        {isDoctor && resident.is_active && (
+          <Link className="btn btn-primary btn-small" to={`/doctor/prescribe/${resident.id}`}
+                style={{ display: 'inline-block', marginTop: '0.6rem', textDecoration: 'none' }}>+ Prescribe</Link>
+        )}
+      </div>
+
+      <div className="card">
+        <h3>Health reports</h3>
+        {isDoctor && <AddReport residentId={resident.id} onAdded={load} />}
+        {reports.length === 0 && <p className="muted">No health reports yet.</p>}
+        {reports.map((h) => (
+          <div key={h.id} className="report">
+            <strong>{niceDate(h.report_date)}</strong> <span className="muted small">&middot; {h.doctor_name}</span>
+            <p>{h.notes}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// Doctor only: write a new health report
+function AddReport({ residentId, onAdded }) {
+  const toast = useToast();
+  const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in the browser's time zone
+  const [open, setOpen] = useState(false);
+  const [notes, setNotes] = useState('');
+  const [date, setDate] = useState(today);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      await api.post('/health-reports', { resident_id: residentId, notes: notes.trim(), report_date: date });
+      toast('Health report saved');
+      setNotes('');
+      setOpen(false);
+      onAdded();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return <button className="btn btn-primary btn-small" onClick={() => setOpen(true)}>+ Add report</button>;
+  }
+
+  return (
+    <form className="form-card" onSubmit={submit}>
+      <label htmlFor="hr-date">Date</label>
+      <input id="hr-date" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} required />
+
+      <label htmlFor="hr-notes">Notes</label>
+      <textarea id="hr-notes" value={notes} maxLength={5000} onChange={(e) => setNotes(e.target.value)} required />
+
+      {error && <div className="error-box" role="alert">{error}</div>}
+      <div className="row-actions">
+        <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Saving...' : 'Save report'}</button>
+        <button className="btn btn-ghost" type="button" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
+      </div>
+    </form>
+  );
+}
