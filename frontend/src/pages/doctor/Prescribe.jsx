@@ -91,7 +91,9 @@ export default function Prescribe() {
     <section>
       <Link className="back" to="/doctor/prescribe">&larr; Choose resident</Link>
       <h2>Prescribe for {resident.name}</h2>
-      <p className="muted small">Age {resident.age}</p>
+      <p className="muted small">
+        Age {resident.age} &middot; Caregiver: {resident.caregiver_name || 'Not assigned'}
+      </p>
       {resident.allergies && <div className="allergy-box">Allergy: {resident.allergies}</div>}
 
       {resident.prescriptions.length > 0 && (
