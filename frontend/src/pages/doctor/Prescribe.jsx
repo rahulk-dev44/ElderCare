@@ -32,7 +32,6 @@ export default function Prescribe() {
   const [loadError, setLoadError] = useState('');
 
   const [medicineId, setMedicineId] = useState('');
-  const [dosage, setDosage] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [instructions, setInstructions] = useState('');
   const [startDate, setStartDate] = useState(today);
@@ -64,7 +63,6 @@ export default function Prescribe() {
       await api.post('/prescriptions', {
         resident_id: Number(residentId),
         medicine_id: Number(medicineId),
-        dosage: dosage.trim(),
         quantity_per_dose: Number(quantity),
         instructions: instructions.trim() || null,
         start_date: startDate,
@@ -121,18 +119,9 @@ export default function Prescribe() {
         {alreadyOn && <div className="warn-box">{resident.name} already has an active prescription for this medicine.</div>}
         {medicine && medicine.stock === 0 && <div className="warn-box">This medicine is out of stock. Doses cannot be given until it is restocked.</div>}
 
-        <div className="two-col">
-          <div>
-            <label htmlFor="pf-dose">Dosage</label>
-            <input id="pf-dose" value={dosage} maxLength={50} placeholder="e.g. 500 mg"
-                   onChange={(e) => setDosage(e.target.value)} required />
-          </div>
-          <div>
-            <label htmlFor="pf-qty">Units per dose</label>
-            <input id="pf-qty" type="number" inputMode="numeric" min={1} max={20} value={quantity}
-                   onChange={(e) => setQuantity(e.target.value)} required />
-          </div>
-        </div>
+        <label htmlFor="pf-qty">Units per dose</label>
+        <input id="pf-qty" type="number" inputMode="numeric" min={1} max={20} value={quantity}
+               onChange={(e) => setQuantity(e.target.value)} required />
         <p className="hint">"Units per dose" is how many {medicine?.unit || 'tablet'}s are taken each time. Stock goes down by this amount.</p>
 
         <label htmlFor="pf-ins">Instructions (optional)</label>

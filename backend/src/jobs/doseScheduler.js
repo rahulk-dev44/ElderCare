@@ -20,11 +20,17 @@ const CREATE_DOSES = `
 
 // onlyUpcoming = true skips times that are already more than 30 minutes past,
 // otherwise a mid-day top-up would create doses that are instantly 'missed'.
-async function createDailyDoses({ onlyUpcoming = false } = {}) {
-  const extra = onlyUpcoming
-    ? ' AND TIMESTAMP(CURDATE(), s.time_of_day) > DATE_SUB(NOW(), INTERVAL 30 MINUTE)'
-    : '';
-  const [result] = await pool.query(CREATE_DOSES + extra);
+async function createDailyDoses({ onlyUpcoming = false, prescriptionId = null, conn = pool } = {}) {
+  const params = [];
+  let sql = CREATE_DOSES;
+  if (prescriptionId !== null) {
+    sql += ' AND p.id = ?';
+    params.push(prescriptionId);
+  }
+  if (onlyUpcoming) {
+    sql += ' AND TIMESTAMP(CURDATE(), s.time_of_day) > DATE_SUB(NOW(), INTERVAL 30 MINUTE)';
+  }
+  const [result] = await conn.query(sql, params);
   return result.affectedRows;
 }
 

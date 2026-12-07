@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import api, { errorMessage } from '../../api';
 import DoseCard from '../../components/DoseCard';
-import { formatTime, medLabel } from '../../utils';
+import { formatTime, medLabel, useAutoRefresh } from '../../utils';
 
-const POLL_MS = 60000;
+const POLL_MS = 30000;
 const LABEL = { pending: 'Pending', given: 'Given', missed: 'Missed' };
 
 export default function Today() {
@@ -21,11 +21,7 @@ export default function Today() {
     }
   }, []);
 
-  useEffect(() => {
-    load();
-    const timer = setInterval(load, POLL_MS);
-    return () => clearInterval(timer);
-  }, [load]);
+  useAutoRefresh(load, POLL_MS);
 
   const count = (s) => (doses || []).filter((d) => d.status === s).length;
   const shown = (doses || []).filter((d) => filter === 'all' || d.status === filter);

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api, { errorMessage } from '../../api';
 import DoseCard from '../../components/DoseCard';
-import { beep } from '../../utils';
+import { beep, useAutoRefresh } from '../../utils';
 
-const POLL_MS = 30000; // check for new due doses every 30 seconds
+const POLL_MS = 15000; // check for new due doses every 15 seconds (and on tab focus)
 
 export default function DueNow() {
   const [doses, setDoses] = useState(null); // null = still loading
@@ -26,11 +26,7 @@ export default function DueNow() {
     }
   }, []);
 
-  useEffect(() => {
-    load();
-    const timer = setInterval(load, POLL_MS);
-    return () => clearInterval(timer); // stop polling when leaving the page
-  }, [load]);
+  useAutoRefresh(load, POLL_MS);
 
   // Show the count in the browser tab, e.g. "(3) Due now"
   useEffect(() => {

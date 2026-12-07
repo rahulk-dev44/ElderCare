@@ -3,7 +3,8 @@ const express = require('express');
 const pool = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, forbidden, notFound, conflict, asyncHandler } = require('../utils/errors');
-const { isValidDate, str, parseId, optionalText } = require('../utils/validate');
+const { isValidDate, parseId, optionalText } = require('../utils/validate');
+const { createDailyDoses } = require('../jobs/doseScheduler');
 
 const router = express.Router();
 
@@ -95,8 +96,8 @@ router.post('/', authenticate, requireRole('doctor'), asyncHandler(async (req, r
   const residentId = parseId(b.resident_id, 'resident_id');
   const medicineId = parseId(b.medicine_id, 'medicine_id');
 
-  const dosage = str(b.dosage);
-  if (!dosage || dosage.length > 50) throw badRequest('dosage is required (max 50 characters), e.g. "500 mg"');
+  // Dosage is optional (removed from Prescribe UI); store '' when omitted since schema.sql marks it NOT NULL
+  const dosage = optionalText(b.dosage, 50, 'dosage') ?? '';
 
   let quantity = 1;
   if (b.quantity_per_dose !== undefined) {
@@ -149,6 +150,9 @@ router.post('/', authenticate, requireRole('doctor'), asyncHandler(async (req, r
 
     await conn.query('INSERT INTO schedules (prescription_id, time_of_day) VALUES ?',
       [times.map((t) => [result.insertId, `${t}:00`])]);
+
+    // Generate today's upcoming dose_logs immediately instead of waiting for the 5-minute cron
+    await createDailyDoses({ onlyUpcoming: true, prescriptionId: result.insertId, conn });
 
     return loadPrescription(conn, result.insertId);
   });

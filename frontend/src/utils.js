@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+
 // The API sends date-times as 'YYYY-MM-DD HH:MM:SS' (server local time).
 export function parseDbDate(s) {
   return new Date(s.replace(' ', 'T'));
@@ -34,5 +36,24 @@ export function beep() {
 
 // 'Aspirin 75 mg' + '75 mg' -> 'Aspirin 75 mg' (do not repeat the strength)
 export function medLabel(d) {
+  if (!d.dosage) return d.medicine_name;
   return d.medicine_name.includes(d.dosage) ? d.medicine_name : `${d.medicine_name} \u00b7 ${d.dosage}`;
+}
+
+/** Runs `load` on mount, on a polling interval, and when the tab/window regains focus. */
+export function useAutoRefresh(load, intervalMs) {
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, intervalMs);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') load();
+    };
+    window.addEventListener('focus', load);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', load);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [load, intervalMs]);
 }
