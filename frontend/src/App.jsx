@@ -4,7 +4,6 @@ import ProtectedRoute from './auth/ProtectedRoute';
 import Layout from './components/Layout';
 import { roleHome } from './nav';
 import Login from './pages/Login';
-import DueNow from './pages/caregiver/DueNow';
 import Today from './pages/caregiver/Today';
 import ManagerDashboard from './pages/manager/Dashboard';
 import ManagerResidents from './pages/manager/Residents';
@@ -29,7 +28,6 @@ export default function App() {
       {/* Every page below is inside the Layout (top bar + tab bar) */}
       <Route element={<Layout />}>
         {/* ---- Caregiver (Person A) ---- */}
-        <Route path="/caregiver/due" element={<ProtectedRoute roles={['caregiver']}><DueNow /></ProtectedRoute>} />
         <Route path="/caregiver/today" element={<ProtectedRoute roles={['caregiver']}><Today /></ProtectedRoute>} />
 
         {/* ---- Manager ---- */}

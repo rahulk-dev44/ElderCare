@@ -4,12 +4,11 @@
 export const roleHome = {
   manager: '/manager',
   doctor: '/doctor',
-  caregiver: '/caregiver/due',
+  caregiver: '/caregiver/today',
 };
 
 export const navByRole = {
   caregiver: [
-    { to: '/caregiver/due', label: 'Due now' },
     { to: '/caregiver/today', label: 'Today' },
   ],
   manager: [

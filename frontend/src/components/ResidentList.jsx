@@ -77,7 +77,7 @@ export default function ResidentList({ basePath, canAdd = false }) {
               <span className="muted small">Age {r.age}</span>
             </div>
             {r.caregiver_name
-              ? <span className="tag">{r.caregiver_name}</span>
+              ? <span className="tag">Caregiver: {r.caregiver_name}</span>
               : <span className="tag tag-warn">No caregiver</span>}
           </div>
           {r.allergies && <span className="tag tag-bad">Allergy: {r.allergies}</span>}
