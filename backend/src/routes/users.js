@@ -11,6 +11,11 @@ router.use(authenticate, requireRole('manager')); // every route in this file is
 
 const toUser = (row) => ({
   id: row.id, name: row.name, email: row.email, role: row.role, is_active: !!row.is_active,
+  ...(row.role === 'caregiver' ? {
+    whatsapp_number: row.whatsapp_number || null,
+    whatsapp_opt_in: !!row.whatsapp_opt_in,
+    whatsapp_opted_in_at: row.whatsapp_opted_in_at || null,
+  } : {}),
 });
 
 // GET /api/users?role=caregiver
@@ -22,6 +27,7 @@ router.get('/', asyncHandler(async (req, res) => {
   }
   const [rows] = await pool.query(
     `SELECT u.id, u.name, u.email, u.role, u.is_active,
+            u.whatsapp_number, u.whatsapp_opt_in, u.whatsapp_opted_in_at,
             (SELECT COUNT(*) FROM residents r WHERE r.caregiver_id = u.id AND r.is_active = 1) AS resident_count
        FROM users u
       WHERE u.role IN ('doctor', 'caregiver') AND (? IS NULL OR u.role = ?)
@@ -62,7 +68,7 @@ router.post('/', asyncHandler(async (req, res) => {
     throw err;
   }
 
-  const [rows] = await pool.query('SELECT id, name, email, role, is_active FROM users WHERE id = ?', [result.insertId]);
+  const [rows] = await pool.query('SELECT id, name, email, role, is_active, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [result.insertId]);
   res.status(201).json(toUser(rows[0]));
 }));
 
@@ -70,7 +76,7 @@ router.post('/', asyncHandler(async (req, res) => {
 router.patch('/:id', asyncHandler(async (req, res) => {
   const id = parseId(req.params.id, 'user id');
 
-  const [found] = await pool.query('SELECT id, name, email, role, is_active FROM users WHERE id = ?', [id]);
+  const [found] = await pool.query('SELECT id, name, email, role, is_active, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [id]);
   if (!found.length) throw notFound('User not found');
   const user = found[0];
   if (!['doctor', 'caregiver'].includes(user.role)) throw forbidden('Manager accounts cannot be changed here');
@@ -92,10 +98,35 @@ router.patch('/:id', asyncHandler(async (req, res) => {
     }
     sets.push('is_active = ?'); vals.push(req.body.is_active ? 1 : 0);
   }
+  if (req.body.whatsapp_number !== undefined || req.body.whatsapp_opt_in !== undefined) {
+    if (user.role !== 'caregiver') throw badRequest('WhatsApp settings are only available for caregivers');
+  }
+  if (req.body.whatsapp_number !== undefined) {
+    const number = str(req.body.whatsapp_number).replace(/[\s()-]/g, '');
+    if (number && !/^\+[1-9]\d{7,14}$/.test(number)) {
+      throw badRequest('whatsapp_number must use international format, e.g. +919876543210');
+    }
+    sets.push('whatsapp_number = ?'); vals.push(number || null);
+    if (!number) {
+      sets.push('whatsapp_opt_in = 0');
+      sets.push('whatsapp_opted_in_at = NULL');
+    }
+  }
+  if (req.body.whatsapp_opt_in !== undefined) {
+    if (typeof req.body.whatsapp_opt_in !== 'boolean') throw badRequest('whatsapp_opt_in must be true or false');
+    const effectiveNumber = req.body.whatsapp_number !== undefined
+      ? str(req.body.whatsapp_number).replace(/[\s()-]/g, '')
+      : user.whatsapp_number;
+    if (req.body.whatsapp_opt_in && !effectiveNumber) {
+      throw badRequest('A WhatsApp number is required before opting in');
+    }
+    sets.push('whatsapp_opt_in = ?'); vals.push(req.body.whatsapp_opt_in ? 1 : 0);
+    sets.push('whatsapp_opted_in_at = ?'); vals.push(req.body.whatsapp_opt_in ? new Date() : null);
+  }
   if (!sets.length) throw badRequest('Nothing to update (send name and/or is_active)');
 
   await pool.query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
-  const [rows] = await pool.query('SELECT id, name, email, role, is_active FROM users WHERE id = ?', [id]);
+  const [rows] = await pool.query('SELECT id, name, email, role, is_active, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [id]);
   res.json(toUser(rows[0]));
 }));
 

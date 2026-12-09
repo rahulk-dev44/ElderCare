@@ -8,6 +8,7 @@ import Today from './pages/caregiver/Today';
 import ManagerDashboard from './pages/manager/Dashboard';
 import ManagerResidents from './pages/manager/Residents';
 import Staff from './pages/manager/Staff';
+import Alerts from './pages/manager/Alerts';
 import Inventory from './pages/manager/Inventory';
 import DoctorHome from './pages/doctor/Home';
 import DoctorResidents from './pages/doctor/Residents';
@@ -36,6 +37,7 @@ export default function App() {
         <Route path="/manager/residents/:id" element={<ProtectedRoute roles={['manager']}><ResidentDetail /></ProtectedRoute>} />
         <Route path="/manager/residents/:id/history" element={<ProtectedRoute roles={['manager']}><DoseHistory /></ProtectedRoute>} />
         <Route path="/manager/staff" element={<ProtectedRoute roles={['manager']}><Staff /></ProtectedRoute>} />
+        <Route path="/manager/alerts" element={<ProtectedRoute roles={['manager']}><Alerts /></ProtectedRoute>} />
         <Route path="/manager/medicines" element={<ProtectedRoute roles={['manager']}><Inventory /></ProtectedRoute>} />
         <Route path="/manager/missed" element={<ProtectedRoute roles={['manager']}><MissedDoses /></ProtectedRoute>} />
 

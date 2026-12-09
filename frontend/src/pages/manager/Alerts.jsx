@@ -1,0 +1,50 @@
+import { useCallback, useEffect, useState } from 'react';
+import api, { errorMessage } from '../../api';
+import '../people.css';
+
+const LABELS = { queued: 'Queued', sent: 'Sent', delivered: 'Delivered', failed: 'Failed' };
+
+export default function Alerts() {
+  const [alerts, setAlerts] = useState(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      const res = await api.get('/alerts');
+      setAlerts(res.data);
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  return (
+    <section>
+      <div className="page-head">
+        <h2>WhatsApp alerts</h2>
+        <button className="btn-link" onClick={load}>Refresh</button>
+      </div>
+      <p className="muted">Medication reminders sent to opted-in caregivers.</p>
+      {error && <div className="error-box" role="alert">{error}</div>}
+      {alerts === null && !error && <p className="muted">Loading...</p>}
+      {alerts && alerts.length === 0 && <div className="empty"><p className="muted">No WhatsApp alerts yet.</p></div>}
+      {alerts?.map((alert) => (
+        <article className="card alert-card" key={alert.id}>
+          <div className="card-top">
+            <div>
+              <h3>{alert.resident_name}</h3>
+              <p className="muted">{alert.medicine_name} · {alert.scheduled_at}</p>
+            </div>
+            <span className={`tag alert-${alert.status}`}>{LABELS[alert.status] || alert.status}</span>
+          </div>
+          <p className="kv"><span>Caregiver:</span> {alert.caregiver_name}</p>
+          <p className="kv"><span>Number:</span> {alert.recipient_number}</p>
+          {alert.attempts > 0 && <p className="muted small">Attempts: {alert.attempts}</p>}
+          {alert.last_error && <p className="error-text">{alert.last_error}</p>}
+        </article>
+      ))}
+    </section>
+  );
+}

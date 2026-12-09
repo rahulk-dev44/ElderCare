@@ -9,6 +9,8 @@ router.use('/auth', require('./auth'));
 router.use('/doses', require('./doses'));
 router.use('/doses', require('./doseHistory'));
 router.use('/dashboard', require('./dashboard'));
+router.use('/alerts', require('./alerts'));
+router.use('/whatsapp', require('./whatsapp'));
 
 // ---- Person B -------------------------------------------------------------
 router.use('/users', require('./users'));

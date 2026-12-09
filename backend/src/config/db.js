@@ -12,6 +12,9 @@ const pool = mysql.createPool({
   waitForConnections: true,
   connectionLimit: 10,
   dateStrings: true,
+  // MySQL 8+/9 uses caching_sha2_password. This is useful for local-only
+  // development when TLS is not configured; keep it opt-in in production.
+  ...(process.env.DB_ALLOW_PUBLIC_KEY_RETRIEVAL === 'true' ? { allowPublicKeyRetrieval: true } : {}),
 });
 
 // Usage in routes:

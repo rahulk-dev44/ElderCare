@@ -83,6 +83,7 @@ Specific 409 codes: `EMAIL_EXISTS`, `CAREGIVER_FULL`, `ALREADY_LOGGED`, `STOCK_E
 | Doses: missed log | yes | yes | no |
 | Doses: history of one resident | yes | yes | own residents |
 | Dashboard summary | yes | no | no |
+| WhatsApp alert history | yes | no | no |
 
 ---
 
