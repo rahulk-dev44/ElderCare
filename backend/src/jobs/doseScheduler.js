@@ -7,6 +7,7 @@
 // the create jobs again can never produce duplicates.
 const cron = require('node-cron');
 const pool = require('../config/db');
+const { isConfigured, sendMedicationAlert } = require('../services/whatsapp');
 
 const CREATE_DOSES = `
   INSERT IGNORE INTO dose_logs (schedule_id, scheduled_at)
@@ -42,6 +43,72 @@ async function markMissedDoses() {
   return result.affectedRows;
 }
 
+const ALERT_DETAILS = `
+  SELECT a.id, a.recipient_number, a.attempts,
+         u.name AS caregiver_name, r.name AS resident_name, r.details AS resident_details,
+         r.allergies, d.scheduled_at, m.name AS medicine_name, m.unit,
+         p.dosage, p.quantity_per_dose, p.instructions
+    FROM alert_logs a
+    JOIN users u ON u.id = a.caregiver_id
+    JOIN dose_logs d ON d.id = a.dose_id
+    JOIN schedules s ON s.id = d.schedule_id
+    JOIN prescriptions p ON p.id = s.prescription_id
+    JOIN residents r ON r.id = p.resident_id
+    JOIN medicines m ON m.id = p.medicine_id`;
+
+async function queueDueAlerts() {
+  if (!isConfigured()) return 0;
+  const [result] = await pool.query(
+    `INSERT IGNORE INTO alert_logs (dose_id, caregiver_id, recipient_number)
+       SELECT d.id, r.caregiver_id, u.whatsapp_number
+         FROM dose_logs d
+         JOIN schedules s ON s.id = d.schedule_id
+         JOIN prescriptions p ON p.id = s.prescription_id
+         JOIN residents r ON r.id = p.resident_id AND r.is_active = 1
+         JOIN users u ON u.id = r.caregiver_id
+        WHERE d.status = 'pending'
+          AND d.scheduled_at <= NOW()
+          AND u.role = 'caregiver'
+          AND u.is_active = 1
+          AND u.whatsapp_opt_in = 1
+          AND u.whatsapp_number IS NOT NULL
+          AND u.whatsapp_number <> ''
+          AND NOT EXISTS (SELECT 1 FROM alert_logs existing WHERE existing.dose_id = d.id)`, []);
+  return result.affectedRows;
+}
+
+async function dispatchDueAlerts() {
+  if (!isConfigured()) return 0;
+  await queueDueAlerts();
+  const [alerts] = await pool.query(
+    `${ALERT_DETAILS}
+      WHERE a.status IN ('queued', 'failed')
+        AND a.attempts < 3
+        AND (a.next_attempt_at IS NULL OR a.next_attempt_at <= NOW())
+      ORDER BY a.created_at
+      LIMIT 25`);
+  let processed = 0;
+  for (const alert of alerts) {
+    try {
+      const providerId = await sendMedicationAlert(alert);
+      await pool.query(
+        `UPDATE alert_logs
+            SET status = 'sent', provider_message_id = ?, attempts = attempts + 1,
+                last_error = NULL, next_attempt_at = NULL, sent_at = COALESCE(sent_at, NOW())
+          WHERE id = ? AND status IN ('queued', 'failed')`, [providerId, alert.id]);
+    } catch (err) {
+      const nextAttempt = alert.attempts === 0 ? 1 : alert.attempts === 1 ? 5 : 15;
+      await pool.query(
+        `UPDATE alert_logs
+            SET status = 'failed', attempts = attempts + 1, last_error = ?,
+                next_attempt_at = IF(attempts + 1 < 3, DATE_ADD(NOW(), INTERVAL ${nextAttempt} MINUTE), NULL)
+          WHERE id = ? AND status IN ('queued', 'failed')`, [String(err.message).slice(0, 500), alert.id]);
+    }
+    processed += 1;
+  }
+  return processed;
+}
+
 // A failing job must never crash the server
 function safe(name, fn) {
   return async () => {
@@ -58,12 +125,15 @@ function start() {
   const midnight = safe('create daily doses', () => createDailyDoses());
   const topUp = safe('top-up doses', () => createDailyDoses({ onlyUpcoming: true }));
   const missed = safe('mark missed', markMissedDoses);
+  const alerts = safe('whatsapp alerts', dispatchDueAlerts);
 
   topUp(); // once on startup
   cron.schedule('0 0 * * *', midnight);
   cron.schedule('*/5 * * * *', topUp);
   cron.schedule('* * * * *', missed);
+  alerts();
+  cron.schedule('* * * * *', alerts);
   console.log('Dose scheduler started');
 }
 
-module.exports = { start, createDailyDoses, markMissedDoses };
+module.exports = { start, createDailyDoses, markMissedDoses, queueDueAlerts, dispatchDueAlerts };

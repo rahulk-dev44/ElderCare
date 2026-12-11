@@ -55,6 +55,15 @@ button, input, select { font: inherit; }
 .badge-pending { background: var(--warn-l); color: var(--warn); }
 .banner { background: var(--teal-l); color: var(--teal-d); font-weight: 700; padding: 0.6rem 0.9rem; border-radius: 10px; margin-top: 0.7rem; }
 .empty { background: #fff; border-radius: 14px; padding: 1.6rem 1rem; text-align: center; margin-top: 1rem; }
+.whatsapp-summary { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.6rem; }
+.whatsapp-editor { margin-top: 0.6rem; padding: 0.7rem; background: var(--teal-l); border-radius: 10px; }
+.checkbox-label { display: flex; align-items: center; gap: 0.5rem; }
+.checkbox-label input { width: auto; min-height: auto; }
+.alert-card { margin: 0.7rem 0; }
+.alert-delivered, .alert-sent { color: var(--good); background: var(--good-l); }
+.alert-queued { color: var(--warn); background: var(--warn-l); }
+.alert-failed { color: var(--bad); background: var(--bad-l); }
+.error-text { color: var(--bad); font-size: 0.9rem; margin: 0.5rem 0 0; }
 
 /* forms */
 label { display: block; font-weight: 600; font-size: 0.9rem; margin: 0.8rem 0 0.25rem; }

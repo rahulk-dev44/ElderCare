@@ -10,6 +10,7 @@ export default function Staff() {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
   const [adding, setAdding] = useState(false);
+  const [editingWhatsApp, setEditingWhatsApp] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -32,6 +33,17 @@ export default function Staff() {
       load();
     } catch (err) {
       toast(errorMessage(err), 'error'); // e.g. "Reassign their residents first"
+    }
+  }
+
+  async function saveWhatsApp(user, number, optIn) {
+    try {
+      await api.patch(`/users/${user.id}`, { whatsapp_number: number, whatsapp_opt_in: optIn });
+      toast(`WhatsApp settings updated for ${user.name}`);
+      setEditingWhatsApp(null);
+      load();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
     }
   }
 
@@ -69,7 +81,18 @@ export default function Staff() {
             </div>
           </div>
           {u.role === 'caregiver' && (
-            <p className="kv"><span>Residents:</span> {u.resident_count} of 5</p>
+            <>
+              <p className="kv"><span>Residents:</span> {u.resident_count} of 5</p>
+              {editingWhatsApp?.id === u.id ? (
+                <WhatsAppEditor user={u} onCancel={() => setEditingWhatsApp(null)} onSave={saveWhatsApp} />
+              ) : (
+                <div className="whatsapp-summary">
+                  <span><strong>WhatsApp:</strong> {u.whatsapp_number || 'Not configured'}</span>
+                  <span className={`tag ${u.whatsapp_opt_in ? 'tag-good' : 'tag-muted'}`}>{u.whatsapp_opt_in ? 'Alerts on' : 'Alerts off'}</span>
+                  <button className="btn btn-outline btn-small" onClick={() => setEditingWhatsApp(u)}>Configure</button>
+                </div>
+              )}
+            </>
           )}
           <div className="row-actions">
             <button className={`btn btn-small ${u.is_active ? 'btn-danger' : 'btn-outline'}`} onClick={() => toggleActive(u)}>
@@ -79,6 +102,32 @@ export default function Staff() {
         </article>
       ))}
     </section>
+  );
+}
+
+function WhatsAppEditor({ user, onCancel, onSave }) {
+  const [number, setNumber] = useState(user.whatsapp_number || '');
+  const [optIn, setOptIn] = useState(!!user.whatsapp_opt_in);
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    await onSave(user, number.trim(), optIn);
+    setBusy(false);
+  }
+
+  return (
+    <form className="whatsapp-editor" onSubmit={submit}>
+      <label htmlFor={`wa-${user.id}`}>WhatsApp number</label>
+      <input id={`wa-${user.id}`} value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+919876543210" />
+      <label className="checkbox-label"><input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} /> Send medication alerts</label>
+      <p className="hint">Use international format. The caregiver must agree to receive alerts.</p>
+      <div className="row-actions">
+        <button className="btn btn-primary btn-small" disabled={busy}>{busy ? 'Saving...' : 'Save WhatsApp'}</button>
+        <button className="btn btn-ghost btn-small" type="button" onClick={onCancel} disabled={busy}>Cancel</button>
+      </div>
+    </form>
   );
 }
 

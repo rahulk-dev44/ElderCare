@@ -15,6 +15,7 @@ export const navByRole = {
     { to: '/manager', label: 'Dashboard' },
     { to: '/manager/residents', label: 'Residents' },
     { to: '/manager/staff', label: 'Staff' },
+    { to: '/manager/alerts', label: 'Alerts' },
     { to: '/manager/medicines', label: 'Medicines' },
     { to: '/manager/missed', label: 'Missed' },
   ],

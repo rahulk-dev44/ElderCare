@@ -31,6 +31,9 @@ CREATE TABLE users (
   password_hash VARCHAR(255) NOT NULL,
   role          ENUM('manager','doctor','caregiver') NOT NULL,
   is_active     TINYINT(1) NOT NULL DEFAULT 1,
+  whatsapp_number VARCHAR(20) NULL,
+  whatsapp_opt_in TINYINT(1) NOT NULL DEFAULT 0,
+  whatsapp_opted_in_at DATETIME NULL,
   created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -96,6 +99,26 @@ CREATE TABLE dose_logs (
   CONSTRAINT fk_dose_user  FOREIGN KEY (given_by)    REFERENCES users(id),
   UNIQUE KEY uq_dose (schedule_id, scheduled_at),    -- cron can never create duplicates
   INDEX idx_dose_status_time (status, scheduled_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE alert_logs (
+  id                  INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  dose_id             INT UNSIGNED NOT NULL,
+  caregiver_id        INT UNSIGNED NOT NULL,
+  recipient_number    VARCHAR(20) NOT NULL,
+  status              ENUM('queued','sent','delivered','failed') NOT NULL DEFAULT 'queued',
+  provider_message_id VARCHAR(255) NULL,
+  attempts            TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  last_error          VARCHAR(500) NULL,
+  next_attempt_at     DATETIME NULL,
+  sent_at             DATETIME NULL,
+  delivered_at        DATETIME NULL,
+  created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_alert_dose FOREIGN KEY (dose_id) REFERENCES dose_logs(id),
+  CONSTRAINT fk_alert_caregiver FOREIGN KEY (caregiver_id) REFERENCES users(id),
+  UNIQUE KEY uq_alert_dose (dose_id),
+  INDEX idx_alert_status_attempt (status, next_attempt_at),
+  INDEX idx_alert_created (created_at)
 ) ENGINE=InnoDB;
 
 CREATE TABLE health_reports (

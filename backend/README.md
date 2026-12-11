@@ -14,6 +14,7 @@ mysql -u root -p < schema.sql
 # 3. Create your own .env
 cp .env.example .env        # Windows: copy .env.example .env
 #    then edit .env: set DB_PASSWORD and JWT_SECRET
+#    Optional: add the WHATSAPP_* values to enable caregiver alerts
 
 # 4. Run
 npm run dev                 # auto-restarts when you save a file
@@ -22,6 +23,24 @@ npm run dev                 # auto-restarts when you save a file
 You should see `Database connected` and `API running at http://localhost:5000/api`.
 
 Check it works: open `http://localhost:5000/api/health` in the browser. You should see `{"status":"ok"}`.
+
+## WhatsApp caregiver alerts
+
+WhatsApp is disabled until `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and
+`WHATSAPP_TEMPLATE_NAME` are configured. Apply the database migration to an existing
+database, or use `schema.sql` for a fresh database:
+
+```bash
+mysql -u root -p medcare < migrations/001_whatsapp_alerts.sql
+```
+
+Create and approve a utility template named `medication_due` in Meta Business Manager.
+Managers can then add an opted-in caregiver WhatsApp number under Staff. The scheduler
+sends one reminder per due dose and retries failed sends up to three times. Managers can
+review delivery results at `/manager/alerts`.
+
+Configure Meta's webhook URL as `https://your-domain.example/api/whatsapp/webhook` and
+use the same value as `WHATSAPP_WEBHOOK_VERIFY_TOKEN` for verification.
 
 ## 2. Try the login (Postman, Thunder Client or curl)
 
