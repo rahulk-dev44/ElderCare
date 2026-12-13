@@ -35,6 +35,14 @@ export default function ManagerDashboard() {
       <div className="tiles">
         <Tile label={t('Residents')} value={data.residents} />
         <Tile label={t('Caregivers')} value={data.caregivers} />
+        <Tile
+          label={t('7-day adherence')}
+          value={data.adherence_7d?.pct !== null && data.adherence_7d?.pct !== undefined ? `${data.adherence_7d.pct}%` : '-'}
+          tone={data.adherence_7d?.pct !== null && data.adherence_7d?.pct < 80 ? 'warn' : 'good'}
+        />
+        <Link to="/manager/medicines?filter=supply" style={{ textDecoration: 'none', color: 'inherit' }}>
+          <Tile label={t('≤7d supply')} value={data.running_out_soon_count || 0} tone={data.running_out_soon_count ? 'warn' : undefined} />
+        </Link>
         <Link to="/manager/medicines?filter=low" style={{ textDecoration: 'none', color: 'inherit' }}>
           <Tile label={t('Low stock')} value={data.low_stock_count} tone={data.low_stock_count ? 'warn' : undefined} />
         </Link>
