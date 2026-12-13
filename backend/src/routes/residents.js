@@ -5,6 +5,7 @@ const pool = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, forbidden, notFound, conflict, asyncHandler } = require('../utils/errors');
 const { str, parseId, optionalText } = require('../utils/validate');
+const { buildHealthReportPdf } = require('../services/healthReportPdf');
 
 const router = express.Router();
 const MAX_RESIDENTS_PER_CAREGIVER = 5;
@@ -197,6 +198,81 @@ router.get('/:id/health-reports', authenticate, requireRole('manager', 'doctor')
       WHERE h.resident_id = ?
       ORDER BY h.report_date DESC, h.id DESC`, [id]);
   res.json(rows);
+}));
+
+// GET /api/residents/:id/health-report/pdf  (doctor)
+// Returns a downloadable PDF containing resident info, previously taken medications,
+// prescription history, and doctor notes.
+router.get('/:id/health-report/pdf', authenticate, requireRole('doctor'), asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'resident id');
+  const resident = await loadResident(pool, id);
+  if (!resident) throw notFound('Resident not found');
+
+  const [[takenDoses], [prescriptions], [reports]] = await Promise.all([
+    pool.query(
+      `SELECT d.id, d.scheduled_at, d.given_at, d.note,
+              m.name AS medicine_name, p.dosage, p.quantity_per_dose,
+              gu.name AS given_by_name
+         FROM dose_logs d
+         JOIN schedules s     ON s.id = d.schedule_id
+         JOIN prescriptions p ON p.id = s.prescription_id
+         JOIN medicines m     ON m.id = p.medicine_id
+         LEFT JOIN users gu   ON gu.id = d.given_by
+        WHERE p.resident_id = ? AND d.status = 'given'
+        ORDER BY COALESCE(d.given_at, d.scheduled_at) DESC, m.name ASC`,
+      [id]
+    ),
+    pool.query(
+      `SELECT p.id, m.name AS medicine_name, u.name AS doctor_name,
+              p.dosage, p.quantity_per_dose, p.instructions,
+              p.start_date, p.end_date, p.is_active
+         FROM prescriptions p
+         JOIN medicines m ON m.id = p.medicine_id
+         JOIN users u     ON u.id = p.doctor_id
+        WHERE p.resident_id = ?
+        ORDER BY p.is_active DESC, p.start_date DESC, m.name ASC`,
+      [id]
+    ),
+    pool.query(
+      `SELECT h.id, h.resident_id, h.doctor_id, u.name AS doctor_name, h.notes, h.report_date
+         FROM health_reports h
+         JOIN users u ON u.id = h.doctor_id
+        WHERE h.resident_id = ?
+        ORDER BY h.report_date DESC, h.id DESC`,
+      [id]
+    ),
+  ]);
+
+  const timesByPrescription = {};
+  if (prescriptions.length) {
+    const [schedules] = await pool.query(
+      'SELECT prescription_id, time_of_day FROM schedules WHERE prescription_id IN (?) ORDER BY time_of_day',
+      [prescriptions.map((p) => p.id)]
+    );
+    for (const s of schedules) {
+      (timesByPrescription[s.prescription_id] ||= []).push(String(s.time_of_day).slice(0, 5));
+    }
+  }
+
+  const prescriptionsWithTimes = prescriptions.map((p) => ({
+    ...p,
+    is_active: !!p.is_active,
+    times: timesByPrescription[p.id] || [],
+  }));
+
+  const pdfBuffer = await buildHealthReportPdf({
+    resident,
+    takenDoses,
+    prescriptions: prescriptionsWithTimes,
+    reports,
+    generatedBy: req.user.name,
+  });
+
+  const slug = resident.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'resident';
+  const today = new Date().toISOString().slice(0, 10);
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="health-report-${slug}-${today}.pdf"`);
+  res.send(pdfBuffer);
 }));
 
 module.exports = router;

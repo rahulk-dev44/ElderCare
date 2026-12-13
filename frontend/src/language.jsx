@@ -217,6 +217,9 @@ const translations = {
   'Reminder time': ['रिमाइंडर का समय', 'ಜ್ಞಾಪನೆ ಸಮಯ'],
   'Every day at this time, caregivers are reminded about doses due in the next 12 hours.': ['हर दिन इस समय पर, देखभालकर्ताओं को अगले 12 घंटों में आने वाली खुराकों के रिमाइंडर भेजे जाते हैं।', 'ಪ್ರತಿದಿನ ಈ ಸಮಯಕ್ಕೆ, ಮುಂದಿನ 12 ಗಂಟೆಗಳಲ್ಲಿ ಬರಬೇಕಾದ ಡೋಸ್‌ಗಳ ಜ್ಞಾಪನೆಗಳನ್ನು ಆರೈಕೆದಾರರಿಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ.'],
   'Example: every day at {time}, reminders go out for doses due before {until} the next morning.': ['उदाहरण: हर दिन {time} पर, अगली सुबह {until} से पहले आने वाली खुराकों के रिमाइंडर भेजे जाते हैं।', 'ಉದಾಹರಣೆ: ಪ್ರತಿದಿನ {time} ಕ್ಕೆ, ಮರುದಿನ ಬೆಳಿಗ್ಗೆ {until} ಮೊದಲು ಬರಬೇಕಾದ ಡೋಸ್‌ಗಳಿಗೆ ಜ್ಞಾಪನೆಗಳು ಹೋಗುತ್ತವೆ.'],
+  'Get health report (PDF)': ['स्वास्थ्य रिपोर्ट डाउनलोड करें (PDF)', 'ಆರೋಗ್ಯ ವರದಿ ಪಡೆಯಿರಿ (PDF)'],
+  'Generating PDF…': ['PDF बन रही है…', 'PDF ತಯಾರಾಗುತ್ತಿದೆ…'],
+  'Health report downloaded': ['स्वास्थ्य रिपोर्ट डाउनलोड हो गई', 'ಆರೋಗ್ಯ ವರದಿ ಡೌನ್‌ಲೋಡ್ ಆಗಿದೆ'],
 };
 
 const Language = createContext(null);

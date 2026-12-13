@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { FileDown } from 'lucide-react';
 import api, { errorMessage } from '../../api';
 import { useLanguage } from '../../language';
 import Loading from '../../components/Loading';
@@ -36,6 +37,7 @@ export default function ResidentDetail() {
   const [editing, setEditing] = useState(false);
   const [caregivers, setCaregivers] = useState([]);
   const [newCaregiver, setNewCaregiver] = useState('');
+  const [downloading, setDownloading] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -92,6 +94,41 @@ export default function ResidentDetail() {
     }
   }
 
+  async function downloadHealthReport() {
+    setDownloading(true);
+    try {
+      const res = await api.get(`/residents/${id}/health-report/pdf`, { responseType: 'blob' });
+      const blob = new Blob([res.data], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const slug = (resident?.name || 'resident')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || 'resident';
+      const today = new Date().toLocaleDateString('en-CA');
+      link.href = url;
+      link.download = `health-report-${slug}-${today}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast(t('Health report downloaded'));
+    } catch (err) {
+      let msg = errorMessage(err);
+      if (err.response?.data instanceof Blob) {
+        try {
+          const parsed = JSON.parse(await err.response.data.text());
+          if (parsed?.error?.message) msg = parsed.error.message;
+        } catch {
+          /* ignore non-JSON blob error */
+        }
+      }
+      toast(msg, 'error');
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   if (error) {
     return (
       <section>
@@ -125,6 +162,20 @@ export default function ResidentDetail() {
               {resident.is_active
                 ? <button className="btn btn-danger btn-small" onClick={() => setActive(false)}>Deactivate</button>
                 : <button className="btn btn-outline btn-small" onClick={() => setActive(true)}>Reactivate</button>}
+            </div>
+          )}
+
+          {isDoctor && (
+            <div className="row-actions">
+              <button
+                className="btn btn-primary btn-small"
+                onClick={downloadHealthReport}
+                disabled={downloading}
+                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem' }}
+              >
+                <FileDown size={18} aria-hidden="true" />
+                {downloading ? t('Generating PDF…') : t('Get health report (PDF)')}
+              </button>
             </div>
           )}
         </div>
