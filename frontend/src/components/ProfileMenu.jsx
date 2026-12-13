@@ -98,6 +98,15 @@ export default function ProfileMenu({ variant = 'down', showLabel = false }) {
           <dl className="profile-details">
             <div className="profile-row"><dt>{t('Email')}</dt><dd>{user.email}</dd></div>
             <div className="profile-row"><dt>{t('Role')}</dt><dd>{roleLabel}</dd></div>
+            {user.job_title && (
+              <div className="profile-row"><dt>{t('Job title')}</dt><dd>{user.job_title}</dd></div>
+            )}
+            {user.phone_number && (
+              <div className="profile-row"><dt>{t('Phone')}</dt><dd>{user.phone_number}</dd></div>
+            )}
+            {user.address && (
+              <div className="profile-row"><dt>{t('Address')}</dt><dd>{user.address}</dd></div>
+            )}
             {user.role === 'caregiver' && (
               <div className="profile-row">
                 <dt>{t('WhatsApp')}</dt>

@@ -9,9 +9,30 @@ const { isEmail, str, parseId } = require('../utils/validate');
 const router = express.Router();
 router.use(authenticate, requireRole('manager')); // every route in this file is manager-only
 
+// Optional contact phone: spaces/dashes stripped, international format.
+// Returns the normalized number, null when empty, throws when invalid.
+function parsePhone(raw, field = 'phone_number') {
+  const number = str(raw).replace(/[\s()-]/g, '');
+  if (!number) return null;
+  if (!/^\+?[1-9]\d{7,14}$/.test(number)) {
+    throw badRequest(`${field} must be a valid phone number, e.g. +919876543210`);
+  }
+  return number;
+}
+
+// Optional short text (address, job title): trimmed, length-capped, null when empty.
+function parseOptionalText(raw, field, max) {
+  const text = str(raw).slice(0, max + 1);
+  if (text.length > max) throw badRequest(`${field} must be at most ${max} characters`);
+  return text || null;
+}
+
 const toUser = (row) => ({
   id: row.id, name: row.name, email: row.email, role: row.role, is_active: !!row.is_active,
   avatar_url: row.avatar_url || null,
+  phone_number: row.phone_number || null,
+  address: row.address || null,
+  job_title: row.job_title || null,
   ...(row.role === 'caregiver' ? {
     whatsapp_number: row.whatsapp_number || null,
     whatsapp_opt_in: !!row.whatsapp_opt_in,
@@ -28,6 +49,7 @@ router.get('/', asyncHandler(async (req, res) => {
   }
   const [rows] = await pool.query(
     `SELECT u.id, u.name, u.email, u.role, u.is_active, u.avatar_url,
+            u.phone_number, u.address, u.job_title,
             u.whatsapp_number, u.whatsapp_opt_in, u.whatsapp_opted_in_at,
             (SELECT COUNT(*) FROM residents r WHERE r.caregiver_id = u.id AND r.is_active = 1) AS resident_count
        FROM users u
@@ -57,19 +79,23 @@ router.post('/', asyncHandler(async (req, res) => {
   const [existing] = await pool.query('SELECT id FROM users WHERE email = ?', [email]);
   if (existing.length) throw conflict('EMAIL_EXISTS', 'A user with this email already exists');
 
+  const phone_number = req.body.phone_number !== undefined ? parsePhone(req.body.phone_number) : null;
+  const address = req.body.address !== undefined ? parseOptionalText(req.body.address, 'address', 255) : null;
+  const job_title = req.body.job_title !== undefined ? parseOptionalText(req.body.job_title, 'job_title', 100) : null;
+
   const hash = await bcrypt.hash(password, 10);
   let result;
   try {
     [result] = await pool.query(
-      'INSERT INTO users (name, email, password_hash, role) VALUES (?, ?, ?, ?)',
-      [name, email, hash, role]);
+      'INSERT INTO users (name, email, password_hash, role, phone_number, address, job_title) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [name, email, hash, role, phone_number, address, job_title]);
   } catch (err) {
     // two people creating the same email at the same moment
     if (err.code === 'ER_DUP_ENTRY') throw conflict('EMAIL_EXISTS', 'A user with this email already exists');
     throw err;
   }
 
-  const [rows] = await pool.query('SELECT id, name, email, role, is_active, avatar_url, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [result.insertId]);
+  const [rows] = await pool.query('SELECT id, name, email, role, is_active, avatar_url, phone_number, address, job_title, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [result.insertId]);
   res.status(201).json(toUser(rows[0]));
 }));
 
@@ -77,7 +103,7 @@ router.post('/', asyncHandler(async (req, res) => {
 router.patch('/:id', asyncHandler(async (req, res) => {
   const id = parseId(req.params.id, 'user id');
 
-  const [found] = await pool.query('SELECT id, name, email, role, is_active, avatar_url, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [id]);
+  const [found] = await pool.query('SELECT id, name, email, role, is_active, avatar_url, phone_number, address, job_title, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [id]);
   if (!found.length) throw notFound('User not found');
   const user = found[0];
   if (!['doctor', 'caregiver'].includes(user.role)) throw forbidden('Manager accounts cannot be changed here');
@@ -89,6 +115,24 @@ router.patch('/:id', asyncHandler(async (req, res) => {
     const name = str(req.body.name);
     if (!name || name.length > 100) throw badRequest('name must be 1 to 100 characters');
     sets.push('name = ?'); vals.push(name);
+  }
+  if (req.body.email !== undefined) {
+    const email = str(req.body.email).toLowerCase();
+    if (!isEmail(email)) throw badRequest('A valid email is required');
+    if (email !== user.email) {
+      const [dupe] = await pool.query('SELECT id FROM users WHERE email = ? AND id <> ?', [email, id]);
+      if (dupe.length) throw conflict('EMAIL_EXISTS', 'A user with this email already exists');
+    }
+    sets.push('email = ?'); vals.push(email);
+  }
+  if (req.body.phone_number !== undefined) {
+    sets.push('phone_number = ?'); vals.push(parsePhone(req.body.phone_number));
+  }
+  if (req.body.address !== undefined) {
+    sets.push('address = ?'); vals.push(parseOptionalText(req.body.address, 'address', 255));
+  }
+  if (req.body.job_title !== undefined) {
+    sets.push('job_title = ?'); vals.push(parseOptionalText(req.body.job_title, 'job_title', 100));
   }
   if (req.body.is_active !== undefined) {
     if (typeof req.body.is_active !== 'boolean') throw badRequest('is_active must be true or false');
@@ -139,7 +183,7 @@ router.patch('/:id', asyncHandler(async (req, res) => {
   if (!sets.length) throw badRequest('Nothing to update (send name and/or is_active)');
 
   await pool.query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
-  const [rows] = await pool.query('SELECT id, name, email, role, is_active, avatar_url, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [id]);
+  const [rows] = await pool.query('SELECT id, name, email, role, is_active, avatar_url, phone_number, address, job_title, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [id]);
   res.json(toUser(rows[0]));
 }));
 

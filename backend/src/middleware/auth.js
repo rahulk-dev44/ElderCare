@@ -19,7 +19,8 @@ const authenticate = asyncHandler(async (req, res, next) => {
   }
 
   const [rows] = await pool.query(
-    `SELECT id, name, email, role, avatar_url, whatsapp_number, whatsapp_opt_in, created_at
+    `SELECT id, name, email, role, avatar_url, phone_number, address, job_title,
+            whatsapp_number, whatsapp_opt_in, created_at
        FROM users WHERE id = ? AND is_active = 1`,
     [payload.id]
   );

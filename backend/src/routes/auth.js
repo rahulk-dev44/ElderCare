@@ -19,7 +19,7 @@ router.post('/login', asyncHandler(async (req, res) => {
 
   const [rows] = await pool.query(
     `SELECT id, name, email, role, password_hash, is_active, avatar_url,
-            whatsapp_number, whatsapp_opt_in, created_at
+            phone_number, address, job_title, whatsapp_number, whatsapp_opt_in, created_at
        FROM users WHERE email = ?`,
     [email]
   );
@@ -38,6 +38,9 @@ router.post('/login', asyncHandler(async (req, res) => {
     user: {
       id: user.id, name: user.name, email: user.email, role: user.role,
       avatar_url: user.avatar_url || null, created_at: user.created_at || null,
+      phone_number: user.phone_number || null,
+      address: user.address || null,
+      job_title: user.job_title || null,
       ...(user.role === 'caregiver' ? {
         whatsapp_number: user.whatsapp_number || null,
         whatsapp_opt_in: !!user.whatsapp_opt_in,
