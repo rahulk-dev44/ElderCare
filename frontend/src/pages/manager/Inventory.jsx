@@ -70,11 +70,44 @@ export default function Inventory() {
     return true;
   });
 
+  const reorderItems = active.filter(
+    (m) => m.is_low_stock || (m.daily_usage > 0 && m.days_left <= 7)
+  );
+
+  function downloadRestockCsv() {
+    const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [[
+      'Medicine', 'Unit', 'Current Stock', 'Low Stock Limit', 'Daily Usage', 'Days Left', 'Suggested Order Qty',
+    ].map(csvCell).join(',')];
+    for (const m of reorderItems) {
+      const target = Math.max(m.low_stock_limit * 3, m.daily_usage * 30, 30);
+      const suggested = Math.max(target - m.stock, 10);
+      lines.push([
+        m.name, m.unit, m.stock, m.low_stock_limit, m.daily_usage,
+        m.days_left !== null ? m.days_left : '', suggested,
+      ].map(csvCell).join(','));
+    }
+    const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `restock-order-${todayStr()}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+    toast(t('Restock order exported'));
+  }
+
   return (
     <section>
       <div className="page-head">
         <h2>{t('Medicines')}</h2>
-        {!adding && <button className="btn btn-primary btn-small" onClick={() => setAdding(true)}>+ Add</button>}
+        <div style={{ display: 'flex', gap: '0.4rem' }}>
+          {reorderItems.length > 0 && (
+            <button className="btn btn-outline btn-small" onClick={downloadRestockCsv}>
+              {t('Restock CSV ({count})', { count: reorderItems.length })}
+            </button>
+          )}
+          {!adding && <button className="btn btn-primary btn-small" onClick={() => setAdding(true)}>+ Add</button>}
+        </div>
       </div>
 
       {adding && <MedicineForm submitLabel="Add medicine" onCancel={() => setAdding(false)}
@@ -114,13 +147,18 @@ export default function Inventory() {
 }
 
 function MedicineCard({ med, onChanged }) {
+  const { t } = useLanguage();
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [restocking, setRestocking] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
+  const [showBatches, setShowBatches] = useState(false);
   const [logs, setLogs] = useState(null);
+  const [batches, setBatches] = useState(null);
   const [qty, setQty] = useState('');
+  const [batchNo, setBatchNo] = useState('');
+  const [batchExp, setBatchExp] = useState('');
   const [adjDelta, setAdjDelta] = useState('');
   const [adjNote, setAdjNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -137,14 +175,43 @@ function MedicineCard({ med, onChanged }) {
     }
   }
 
+  async function toggleBatches() {
+    if (showBatches) { setShowBatches(false); return; }
+    setShowBatches(true);
+    try {
+      const res = await api.get(`/medicines/${med.id}/batches`);
+      setBatches(res.data);
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  }
+
+  async function discardBatch(b) {
+    if (!window.confirm(t('Discard {qty} units from batch {lot}?', { qty: b.quantity, lot: b.batch_number }))) return;
+    try {
+      await api.post(`/medicines/${med.id}/batches/${b.id}/discard`, { note: b.is_expired ? 'Expired batch discarded' : 'Batch discarded' });
+      toast(t('Batch discarded'));
+      setBatches((await api.get(`/medicines/${med.id}/batches`)).data);
+      if (showLogs) setLogs((await api.get(`/medicines/${med.id}/stock-logs`)).data);
+      onChanged();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  }
+
   async function restock(amount) {
     setBusy(true);
     try {
-      const res = await api.post(`/medicines/${med.id}/restock`, { quantity: Number(amount) });
+      const res = await api.post(`/medicines/${med.id}/restock`, {
+        quantity: Number(amount),
+        ...(batchNo.trim() ? { batch_number: batchNo.trim() } : {}),
+        ...(batchExp ? { expiry_date: batchExp } : {}),
+      });
       toast(`${med.name}: stock is now ${res.data.stock}`);
       setRestocking(false);
-      setQty('');
+      setQty(''); setBatchNo(''); setBatchExp('');
       if (showLogs) setLogs((await api.get(`/medicines/${med.id}/stock-logs`)).data);
+      if (showBatches) setBatches((await api.get(`/medicines/${med.id}/batches`)).data);
       onChanged();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -227,11 +294,21 @@ function MedicineCard({ med, onChanged }) {
 
       {restocking ? (
         <>
-          <div className="restock-row">
+          <div className="two-col" style={{ marginTop: '0.5rem' }}>
+            <div>
+              <label htmlFor={`lot-${med.id}`} style={{ marginTop: 0 }}>{t('Batch / Lot # (optional)')}</label>
+              <input id={`lot-${med.id}`} maxLength={60} placeholder="e.g. LOT-2026-B" value={batchNo} onChange={(e) => setBatchNo(e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor={`lexp-${med.id}`} style={{ marginTop: 0 }}>{t('Batch expiry (optional)')}</label>
+              <input id={`lexp-${med.id}`} type="date" value={batchExp} onChange={(e) => setBatchExp(e.target.value)} />
+            </div>
+          </div>
+          <div className="restock-row" style={{ marginTop: '0.5rem' }}>
             <input type="number" inputMode="numeric" min={1} max={100000} value={qty} placeholder="How many?"
                    onChange={(e) => setQty(e.target.value)} aria-label={`Quantity to add to ${med.name}`} />
             <button className="btn btn-primary btn-small" disabled={busy || !qty} onClick={() => restock(qty)}>Add stock</button>
-            <button className="btn btn-ghost btn-small" onClick={() => { setRestocking(false); setQty(''); }}>Cancel</button>
+            <button className="btn btn-ghost btn-small" onClick={() => { setRestocking(false); setQty(''); setBatchNo(''); setBatchExp(''); }}>Cancel</button>
           </div>
           <div className="quick">
             {[10, 30, 50, 100].map((n) => (
@@ -255,11 +332,36 @@ function MedicineCard({ med, onChanged }) {
         <div className="row-actions">
           {med.is_active && <button className="btn btn-primary btn-small" onClick={() => setRestocking(true)}>Restock</button>}
           {med.is_active && <button className="btn btn-outline btn-small" onClick={() => setAdjusting(true)}>Adjust</button>}
+          <button className="btn btn-outline btn-small" onClick={toggleBatches}>{showBatches ? t('Hide batches') : t('Batches')}</button>
           <button className="btn btn-outline btn-small" onClick={toggleLogs}>{showLogs ? 'Hide log' : 'Stock log'}</button>
           <button className="btn btn-outline btn-small" onClick={() => setEditing(true)}>Edit</button>
           {med.is_active
             ? <button className="btn btn-danger btn-small" onClick={() => setActive(false)}>Deactivate</button>
             : <button className="btn btn-outline btn-small" onClick={() => setActive(true)}>Reactivate</button>}
+        </div>
+      )}
+
+      {showBatches && (
+        <div className="stock-logs-box">
+          <strong>{t('Active batches (FEFO — earliest expiry used first)')}</strong>
+          {batches === null && <p className="muted small">{t('Loading batches…')}</p>}
+          {batches && batches.length === 0 && <p className="muted small">{t('No active batches in stock.')}</p>}
+          {batches && batches.map((b) => (
+            <div key={b.id} className="stock-log-row" style={{ alignItems: 'center' }}>
+              <span className={`tag ${b.is_expired ? 'tag-bad' : b.expires_soon ? 'tag-warn' : 'tag-good'}`}>
+                {b.quantity} {med.unit}
+              </span>
+              <span style={{ flex: 1 }}>
+                <strong>{b.batch_number}</strong>
+                <span className="muted small" style={{ display: 'block' }}>
+                  {b.expiry_date ? `${t('Expires')} ${b.expiry_date}` : t('No expiry')} · {t('Received')} {b.received_at}
+                </span>
+              </span>
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => discardBatch(b)}>
+                {t('Discard')}
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
