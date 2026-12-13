@@ -20,6 +20,7 @@ import MissedDoses from './pages/shared/MissedDoses';
 import ManagerSettings from './pages/manager/Settings';
 import DoseHistory from './pages/shared/DoseHistory';
 import ShiftNotes from './pages/shared/ShiftNotes';
+import FamilyPortal from './pages/shared/FamilyPortal';
 
 export default function App() {
   const { user } = useAuth();
@@ -29,6 +30,7 @@ export default function App() {
       {/* Signed-out landing page (photos + features + sign-in form) */}
       <Route path="/login" element={user ? <Navigate to={roleHome[user.role]} replace /> : <Landing />} />
       <Route path="/" element={user ? <Navigate to={roleHome[user.role]} replace /> : <Landing />} />
+      <Route path="/family/:token" element={<FamilyPortal />} />
 
       {/* Every page below is inside the Layout (top bar + tab bar) */}
       <Route element={<Layout />}>
