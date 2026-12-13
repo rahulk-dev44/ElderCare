@@ -48,6 +48,10 @@ CREATE TABLE residents (
   details      TEXT NULL,
   allergies    VARCHAR(255) NULL,
   avatar_url   TEXT NULL, -- resident photo: /avatars/*.jpg, https URL, or data:image upload
+  blood_group  VARCHAR(10) NULL,
+  emergency_contact_name     VARCHAR(100) NULL,
+  emergency_contact_relation VARCHAR(50) NULL,
+  emergency_contact_phone    VARCHAR(20) NULL,
   caregiver_id INT UNSIGNED NULL,
   is_active    TINYINT(1) NOT NULL DEFAULT 1,
   created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -74,6 +78,8 @@ CREATE TABLE prescriptions (
   dosage            VARCHAR(50) NOT NULL,            -- e.g. '500 mg'
   quantity_per_dose TINYINT UNSIGNED NOT NULL DEFAULT 1,
   instructions      VARCHAR(255) NULL,               -- e.g. 'After food'
+  is_prn            TINYINT(1) NOT NULL DEFAULT 0,   -- 1 = as-needed (no fixed schedule)
+  max_daily_doses   TINYINT UNSIGNED NULL,           -- max doses/day when is_prn = 1
   start_date        DATE NOT NULL,
   end_date          DATE NULL,                       -- NULL = ongoing
   is_active         TINYINT(1) NOT NULL DEFAULT 1,
@@ -93,17 +99,20 @@ CREATE TABLE schedules (
 ) ENGINE=InnoDB;
 
 CREATE TABLE dose_logs (
-  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  schedule_id  INT UNSIGNED NOT NULL,
-  scheduled_at DATETIME NOT NULL,                    -- the exact due time
-  status       ENUM('pending','given','missed') NOT NULL DEFAULT 'pending',
-  given_at     DATETIME NULL,
-  given_by     INT UNSIGNED NULL,
-  note         VARCHAR(255) NULL,                    -- reason when not given
-  CONSTRAINT fk_dose_sched FOREIGN KEY (schedule_id) REFERENCES schedules(id),
-  CONSTRAINT fk_dose_user  FOREIGN KEY (given_by)    REFERENCES users(id),
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  schedule_id     INT UNSIGNED NULL,                 -- NULL for ad-hoc PRN doses
+  prescription_id INT UNSIGNED NULL,                 -- set for ad-hoc PRN doses
+  scheduled_at    DATETIME NOT NULL,                 -- the exact due time (or given time for PRN)
+  status          ENUM('pending','given','missed') NOT NULL DEFAULT 'pending',
+  given_at        DATETIME NULL,
+  given_by        INT UNSIGNED NULL,
+  note            VARCHAR(255) NULL,                 -- reason when not given, or PRN note
+  CONSTRAINT fk_dose_sched FOREIGN KEY (schedule_id)     REFERENCES schedules(id),
+  CONSTRAINT fk_dose_presc FOREIGN KEY (prescription_id) REFERENCES prescriptions(id),
+  CONSTRAINT fk_dose_user  FOREIGN KEY (given_by)        REFERENCES users(id),
   UNIQUE KEY uq_dose (schedule_id, scheduled_at),    -- cron can never create duplicates
-  INDEX idx_dose_status_time (status, scheduled_at)
+  INDEX idx_dose_status_time (status, scheduled_at),
+  INDEX idx_dose_presc_time (prescription_id, scheduled_at)
 ) ENGINE=InnoDB;
 
 CREATE TABLE alert_logs (
@@ -165,17 +174,17 @@ INSERT INTO users (id, name, email, password_hash, role, avatar_url, phone_numbe
  (4, 'Suresh Kumar',   'suresh@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver', '/avatars/avatar-4.jpg', '+919845012348', '45 Temple Street, Bengaluru, Karnataka 560003', 'Caregiver');
 
 -- Residents (1-5 -> Priya, 6-10 -> Suresh; exactly 5 each = the maximum)
-INSERT INTO residents (id, name, age, details, allergies, caregiver_id) VALUES
- (1,  'Lakshmi Devi',     82, 'Room 101. Uses a walking stick.',            NULL,            3),
- (2,  'Ramesh Iyer',      78, 'Room 102. Prefers medicines with water.',     NULL,            3),
- (3,  'Savitri Bai',      85, 'Room 103. Hard of hearing, speak clearly.',   'Penicillin',    3),
- (4,  'Mohan Das',        74, 'Room 104. Early riser.',                      NULL,            3),
- (5,  'Kamala Rao',       80, 'Room 105. Short course of pain relief.',      NULL,            3),
- (6,  'Abdul Rahman',     79, 'Room 201. Needs help with tablets.',          NULL,            4),
- (7,  'Shanta Kumari',    88, 'Room 202. Wheelchair user.',                  NULL,            4),
- (8,  'George Thomas',    76, 'Room 203.',                                   'Sulfa drugs',   4),
- (9,  'Meera Menon',      83, 'Room 204. Takes evening medicine at bedtime.',NULL,            4),
- (10, 'Venkatesh Gowda',  81, 'Room 205.',                                   NULL,            4);
+INSERT INTO residents (id, name, age, details, allergies, avatar_url, blood_group, emergency_contact_name, emergency_contact_relation, emergency_contact_phone, caregiver_id) VALUES
+ (1,  'Lakshmi Devi',     82, 'Room 101. Uses a walking stick.',            NULL,            '/avatars/resident-1.jpg',  'O+',  'Anand Devi',    'Son',      '+919845111001', 3),
+ (2,  'Ramesh Iyer',      78, 'Room 102. Prefers medicines with water.',     NULL,            '/avatars/resident-2.jpg',  'A+',  'Kavita Iyer',   'Daughter', '+919845111002', 3),
+ (3,  'Savitri Bai',      85, 'Room 103. Hard of hearing, speak clearly.',   'Penicillin',    '/avatars/resident-3.jpg',  'B+',  'Rajesh Bai',    'Son',      '+919845111003', 3),
+ (4,  'Mohan Das',        74, 'Room 104. Early riser.',                      NULL,            '/avatars/resident-4.jpg',  'AB+', 'Sunita Das',    'Wife',     '+919845111004', 3),
+ (5,  'Kamala Rao',       80, 'Room 105. Short course of pain relief.',      NULL,            '/avatars/resident-5.jpg',  'O-',  'Prakash Rao',   'Son',      '+919845111005', 3),
+ (6,  'Abdul Rahman',     79, 'Room 201. Needs help with tablets.',          NULL,            '/avatars/resident-6.jpg',  'B-',  'Farida Rahman', 'Daughter', '+919845111006', 4),
+ (7,  'Shanta Kumari',    88, 'Room 202. Wheelchair user.',                  NULL,            '/avatars/resident-7.jpg',  'A-',  'Deepak Kumari', 'Nephew',   '+919845111007', 4),
+ (8,  'George Thomas',    76, 'Room 203.',                                   'Sulfa drugs',   '/avatars/resident-8.jpg',  'O+',  'Mary Thomas',   'Wife',     '+919845111008', 4),
+ (9,  'Meera Menon',      83, 'Room 204. Takes evening medicine at bedtime.',NULL,            '/avatars/resident-9.jpg',  'A+',  'Arun Menon',    'Son',      '+919845111009', 4),
+ (10, 'Venkatesh Gowda',  81, 'Room 205.',                                   NULL,            '/avatars/resident-10.jpg', 'B+',  'Shilpa Gowda',  'Daughter', '+919845111010', 4);
 
 -- Medicines (units = tablets). Aspirin is deliberately LOW on stock and
 -- Calcium + Vitamin D3 expires soon, so those features can be demoed.
