@@ -6,6 +6,8 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, forbidden, notFound, conflict, asyncHandler } = require('../utils/errors');
 const { str, parseId, optionalText, validAvatarUrl, optionalPhone, optionalBloodGroup } = require('../utils/validate');
 const { buildHealthReportPdf } = require('../services/healthReportPdf');
+const { buildMarPdf } = require('../services/marPdf');
+const { canCaregiverAccessResident, CAREGIVER_ACCESS_SQL } = require('../utils/caregiverAccess');
 
 const router = express.Router();
 const MAX_RESIDENTS_PER_CAREGIVER = 5;
@@ -13,17 +15,28 @@ const MAX_RESIDENTS_PER_CAREGIVER = 5;
 const RESIDENT_SELECT = `
   SELECT r.id, r.name, r.age, r.details, r.allergies, r.avatar_url,
          r.blood_group, r.emergency_contact_name, r.emergency_contact_relation, r.emergency_contact_phone,
+         r.family_token, r.family_digest_opt_in,
          r.caregiver_id, u.name AS caregiver_name, r.is_active
     FROM residents r
     LEFT JOIN users u ON u.id = r.caregiver_id`;
 
-const toResident = (row) => ({
-  ...row,
+const toResident = (row, includeFamilyToken = false) => ({
+  id: row.id,
+  name: row.name,
+  age: row.age,
+  details: row.details,
+  allergies: row.allergies,
   avatar_url: row.avatar_url || null,
   blood_group: row.blood_group || null,
   emergency_contact_name: row.emergency_contact_name || null,
   emergency_contact_relation: row.emergency_contact_relation || null,
   emergency_contact_phone: row.emergency_contact_phone || null,
+  ...(includeFamilyToken ? {
+    family_token: row.family_token || null,
+    family_digest_opt_in: !!row.family_digest_opt_in,
+  } : {}),
+  caregiver_id: row.caregiver_id,
+  caregiver_name: row.caregiver_name || null,
   is_active: !!row.is_active,
 });
 
@@ -73,20 +86,20 @@ function validName(value) {
   return name;
 }
 
-async function loadResident(conn, id) {
+async function loadResident(conn, id, includeFamilyToken = false) {
   const [rows] = await conn.query(`${RESIDENT_SELECT} WHERE r.id = ?`, [id]);
-  return rows.length ? toResident(rows[0]) : null;
+  return rows.length ? toResident(rows[0], includeFamilyToken) : null;
 }
 
 // GET /api/residents?search=sav
-// manager, doctor: all active residents.  caregiver: ONLY their own residents.
+// manager, doctor: all active residents.  caregiver: ONLY their own + actively covered residents.
 // Includes 7-day adherence summary per resident.
 router.get('/', authenticate, asyncHandler(async (req, res) => {
   const where = ['r.is_active = 1'];
   const params = [];
   if (req.user.role === 'caregiver') {
-    where.push('r.caregiver_id = ?');
-    params.push(req.user.id);
+    where.push(CAREGIVER_ACCESS_SQL);
+    params.push(req.user.id, req.user.id);
   }
   const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
   if (search) {
@@ -123,7 +136,10 @@ router.get('/', authenticate, asyncHandler(async (req, res) => {
   }
 
   res.json(rows.map((r) => ({
-    ...toResident(r),
+    ...toResident(r, req.user.role === 'manager'),
+    covering_for_name: req.user.role === 'caregiver' && r.caregiver_id && r.caregiver_id !== req.user.id
+      ? r.caregiver_name
+      : null,
     adherence_7d: adherenceById[r.id] || { given: 0, missed: 0, pct: null },
   })));
 }));
@@ -131,16 +147,17 @@ router.get('/', authenticate, asyncHandler(async (req, res) => {
 // GET /api/residents/:id  -> resident + current prescriptions
 router.get('/:id', authenticate, asyncHandler(async (req, res) => {
   const id = parseId(req.params.id, 'resident id');
-  const resident = await loadResident(pool, id);
+  const resident = await loadResident(pool, id, req.user.role === 'manager');
   if (!resident) throw notFound('Resident not found');
-  if (req.user.role === 'caregiver' && resident.caregiver_id !== req.user.id) {
+  if (req.user.role === 'caregiver' && !(await canCaregiverAccessResident(pool, resident.caregiver_id, req.user.id))) {
     throw forbidden('This resident is not assigned to you');
   }
 
   const [prescriptions] = await pool.query(
     `SELECT p.id, p.medicine_id, m.name AS medicine_name, m.expiry_date,
             (m.expiry_date IS NOT NULL AND m.expiry_date < CURDATE()) AS is_expired,
-            p.dosage, p.quantity_per_dose, p.instructions, p.is_prn, p.max_daily_doses, p.start_date, p.end_date
+            p.dosage, p.quantity_per_dose, p.instructions, p.is_prn, p.max_daily_doses,
+            p.hold_rule, p.frequency_type, p.days_of_week, p.interval_days, p.start_date, p.end_date
        FROM prescriptions p
        JOIN medicines m ON m.id = p.medicine_id
       WHERE p.resident_id = ? AND p.is_active = 1
@@ -170,11 +187,18 @@ router.get('/:id', authenticate, asyncHandler(async (req, res) => {
 
   res.json({
     ...resident,
+    covering_for_name: req.user.role === 'caregiver' && resident.caregiver_id && resident.caregiver_id !== req.user.id
+      ? resident.caregiver_name
+      : null,
     prescriptions: prescriptions.map((p) => ({
       ...p,
       is_expired: !!p.is_expired,
       is_prn: !!p.is_prn,
       max_daily_doses: p.max_daily_doses ?? null,
+      hold_rule: p.hold_rule ?? null,
+      frequency_type: p.frequency_type || 'daily',
+      days_of_week: p.days_of_week ? String(p.days_of_week).split(',').map(Number) : [],
+      interval_days: p.interval_days ?? null,
       prn_given_today: p.is_prn ? (prnGivenToday[p.id] || 0) : undefined,
       times: timesByPrescription[p.id] || [],
     })),
@@ -427,6 +451,47 @@ router.get('/:id/health-report/pdf', authenticate, requireRole('doctor'), asyncH
   const today = new Date().toISOString().slice(0, 10);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="health-report-${slug}-${today}.pdf"`);
+  res.send(pdfBuffer);
+}));
+
+// GET /api/residents/:id/mar/pdf?month=YYYY-MM  (manager, doctor)
+router.get('/:id/mar/pdf', authenticate, requireRole('manager', 'doctor'), asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'resident id');
+  const resident = await loadResident(pool, id);
+  if (!resident) throw notFound('Resident not found');
+
+  const month = typeof req.query.month === 'string' && /^\d{4}-\d{2}$/.test(req.query.month)
+    ? req.query.month
+    : new Date().toISOString().slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  if (m < 1 || m > 12) throw badRequest('month must be YYYY-MM');
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const start = `${month}-01`;
+  const end = `${month}-${String(daysInMonth).padStart(2, '0')}`;
+
+  const [rows] = await pool.query(
+    `SELECT d.scheduled_at, d.status, m.name AS medicine_name, p.dosage, p.is_prn
+       FROM dose_logs d
+       LEFT JOIN schedules s ON s.id = d.schedule_id
+       JOIN prescriptions p  ON p.id = COALESCE(s.prescription_id, d.prescription_id)
+       JOIN medicines m      ON m.id = p.medicine_id
+      WHERE p.resident_id = ?
+        AND d.scheduled_at >= ?
+        AND d.scheduled_at < DATE_ADD(?, INTERVAL 1 DAY)
+      ORDER BY m.name, d.scheduled_at`,
+    [id, start, end]);
+
+  const pdfBuffer = await buildMarPdf({
+    resident,
+    month,
+    daysInMonth,
+    rows,
+    generatedBy: req.user.name,
+  });
+
+  const slug = resident.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'resident';
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="mar-${slug}-${month}.pdf"`);
   res.send(pdfBuffer);
 }));
 
