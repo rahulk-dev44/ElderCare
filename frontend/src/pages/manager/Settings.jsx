@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import api, { errorMessage } from '../../api';
 import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
@@ -9,7 +9,8 @@ import '../people.css';
 // time, and how long after the dose time a dose may be before it is
 // marked missed. Stored via /api/settings; the scheduler reads them
 // on every run, so changes apply to upcoming doses immediately.
-const PRESETS = [0, 15, 30, 60];
+const PRESETS = [0, 15, 30, 45, 60];
+const MISSED_PRESETS = [15, 30, 45, 60];
 
 function formatClock(totalMinutes) {
   const m = ((totalMinutes % 1440) + 1440) % 1440;
@@ -26,6 +27,8 @@ export default function ManagerSettings() {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const leadInputRef = useRef(null);
+  const missedInputRef = useRef(null);
 
   useEffect(() => {
     api.get('/settings')
@@ -59,6 +62,9 @@ export default function ManagerSettings() {
   const leadNum = Number(lead);
   const missedNum = Number(missedAfter);
   const previewOk = Number.isInteger(leadNum) && Number.isInteger(missedNum);
+  const leadIsCustom = lead !== '' && !PRESETS.includes(leadNum);
+  const missedIsCustom = missedAfter !== '' && !MISSED_PRESETS.includes(missedNum);
+  const focusCustom = (ref) => { ref.current?.focus(); ref.current?.select(); };
 
   return (
     <section>
@@ -86,8 +92,15 @@ export default function ManagerSettings() {
                   {n === 0 ? t('At dose time') : t('{minutes} min', { minutes: n })}
                 </button>
               ))}
+              <button
+                type="button"
+                className={`chip ${leadIsCustom ? 'chip-on' : ''}`}
+                onClick={() => focusCustom(leadInputRef)}
+              >
+                {leadIsCustom ? `${t('Custom')} · ${t('{minutes} min', { minutes: leadNum })}` : t('Custom')}
+              </button>
             </div>
-            <input id="set-lead" type="number" min="0" max="120" step="1" required
+            <input id="set-lead" ref={leadInputRef} type="number" min="0" max="120" step="1" required
                    value={lead} onChange={(e) => setLead(e.target.value)} />
             <p className="hint">{t('Send the WhatsApp reminder this many minutes before the dose time. 0 means exactly at the dose time.')}</p>
           </div>
@@ -95,7 +108,26 @@ export default function ManagerSettings() {
           <div className="form-card">
             <h3>{t('Mark as missed after')}</h3>
             <label htmlFor="set-missed">{t('Mark as missed after')}</label>
-            <input id="set-missed" type="number" min="5" max="240" step="1" required
+            <div className="filters">
+              {MISSED_PRESETS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className={`chip ${missedNum === n ? 'chip-on' : ''}`}
+                  onClick={() => setMissedAfter(String(n))}
+                >
+                  {t('{minutes} min', { minutes: n })}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`chip ${missedIsCustom ? 'chip-on' : ''}`}
+                onClick={() => focusCustom(missedInputRef)}
+              >
+                {missedIsCustom ? `${t('Custom')} · ${t('{minutes} min', { minutes: missedNum })}` : t('Custom')}
+              </button>
+            </div>
+            <input id="set-missed" ref={missedInputRef} type="number" min="5" max="240" step="1" required
                    value={missedAfter} onChange={(e) => setMissedAfter(e.target.value)} />
             <p className="hint">{t('Minutes after the dose time if not given.')}</p>
           </div>

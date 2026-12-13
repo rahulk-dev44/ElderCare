@@ -212,6 +212,7 @@ const translations = {
   'Example: an 8:00 AM dose reminds at {reminder} and is marked missed if not given by {missedBy}.': ['उदाहरण: सुबह 8:00 बजे की खुराक का रिमाइंडर {reminder} पर आएगा और यदि न दी जाए तो {missedBy} तक छूटी हुई चिह्नित होगी।', 'ಉದಾಹರಣೆ: ಬೆಳಿಗ್ಗೆ 8:00 ಡೋಸ್‌ಗೆ {reminder} ಕ್ಕೆ ಜ್ಞಾಪನೆ ಬರುತ್ತದೆ ಮತ್ತು ನೀಡದಿದ್ದರೆ {missedBy} ಹೊತ್ತಿಗೆ ತಪ್ಪಿದಂತೆ ಗುರುತಾಗುತ್ತದೆ.'],
   'Save settings': ['सेटिंग्स सहेजें', 'ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಿ'],
   'Settings saved': ['सेटिंग्स सहेजी गईं', 'ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ'],
+  'Custom': ['कस्टम', 'ಕಸ್ಟಮ್'],
 };
 
 const Language = createContext(null);
