@@ -204,6 +204,7 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px 
 }
 .modal-head { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 0.4rem; }
 .modal-head h3 { margin: 0; font-size: 1.15rem; flex: 1; }
+.timing-disabled { opacity: 0.5; }
 .modal-card textarea {
   width: 100%; padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: 10px;
   background: var(--surface); color: inherit; font: inherit; min-height: 64px; resize: vertical;

@@ -213,6 +213,10 @@ const translations = {
   'Save settings': ['सेटिंग्स सहेजें', 'ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಿ'],
   'Settings saved': ['सेटिंग्स सहेजी गईं', 'ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ'],
   'Custom': ['कस्टम', 'ಕಸ್ಟಮ್'],
+  'At a specific time': ['किसी निश्चित समय पर', 'ನಿರ್ದಿಷ್ಟ ಸಮಯಕ್ಕೆ'],
+  'Reminder time': ['रिमाइंडर का समय', 'ಜ್ಞಾಪನೆ ಸಮಯ'],
+  'Every day at this time, caregivers are reminded about doses due in the next 12 hours.': ['हर दिन इस समय पर, देखभालकर्ताओं को अगले 12 घंटों में आने वाली खुराकों के रिमाइंडर भेजे जाते हैं।', 'ಪ್ರತಿದಿನ ಈ ಸಮಯಕ್ಕೆ, ಮುಂದಿನ 12 ಗಂಟೆಗಳಲ್ಲಿ ಬರಬೇಕಾದ ಡೋಸ್‌ಗಳ ಜ್ಞಾಪನೆಗಳನ್ನು ಆರೈಕೆದಾರರಿಗೆ ಕಳುಹಿಸಲಾಗುತ್ತದೆ.'],
+  'Example: every day at {time}, reminders go out for doses due before {until} the next morning.': ['उदाहरण: हर दिन {time} पर, अगली सुबह {until} से पहले आने वाली खुराकों के रिमाइंडर भेजे जाते हैं।', 'ಉದಾಹರಣೆ: ಪ್ರತಿದಿನ {time} ಕ್ಕೆ, ಮರುದಿನ ಬೆಳಿಗ್ಗೆ {until} ಮೊದಲು ಬರಬೇಕಾದ ಡೋಸ್‌ಗಳಿಗೆ ಜ್ಞಾಪನೆಗಳು ಹೋಗುತ್ತವೆ.'],
 };
 
 const Language = createContext(null);

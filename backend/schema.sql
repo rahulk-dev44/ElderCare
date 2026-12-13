@@ -136,7 +136,9 @@ CREATE TABLE settings (
 
 INSERT INTO settings (setting_key, value) VALUES
   ('lead_minutes', '0'),
-  ('missed_after_minutes', '30');
+  ('missed_after_minutes', '30'),
+  ('alert_mode', 'before'),
+  ('reminder_time', '19:30');
 
 CREATE TABLE health_reports (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,

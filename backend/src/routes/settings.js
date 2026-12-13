@@ -1,7 +1,7 @@
 const express = require('express');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, asyncHandler } = require('../utils/errors');
-const { RANGES, getAlertSettings, setAlertSettings } = require('../services/settings');
+const { RANGES, MODES, TIME_RE, getAlertSettings, setAlertSettings } = require('../services/settings');
 
 const router = express.Router();
 
@@ -21,8 +21,20 @@ router.put('/', authenticate, requireRole('manager'), asyncHandler(async (req, r
     }
     updates[key] = value;
   }
+  if (req.body.alert_mode !== undefined) {
+    if (!MODES.includes(req.body.alert_mode)) {
+      throw badRequest(`alert_mode must be one of: ${MODES.join(', ')}`);
+    }
+    updates.alert_mode = req.body.alert_mode;
+  }
+  if (req.body.reminder_time !== undefined) {
+    if (!TIME_RE.test(req.body.reminder_time || '')) {
+      throw badRequest('reminder_time must be 24-hour HH:MM, e.g. 19:30');
+    }
+    updates.reminder_time = req.body.reminder_time;
+  }
   if (!Object.keys(updates).length) {
-    throw badRequest('Send lead_minutes and/or missed_after_minutes');
+    throw badRequest('Send lead_minutes and/or missed_after_minutes and/or alert_mode and/or reminder_time');
   }
   res.json(await setAlertSettings(updates));
 }));
