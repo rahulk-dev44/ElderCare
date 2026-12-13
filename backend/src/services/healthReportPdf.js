@@ -324,8 +324,10 @@ function buildHealthReportPdf({ resident, takenDoses, prescriptions, reports, ge
       for (const p of prescriptions) {
         const medTitle = medLabel(p);
         const period = `${formatDate(p.start_date)} to ${p.end_date ? formatDate(p.end_date) : 'Ongoing'}`;
-        const times = p.times && p.times.length ? p.times.join(', ') : '-';
-        const metaLine = `Period: ${period}  |  Times: ${times}  |  Qty/dose: ${p.quantity_per_dose || 1}`;
+        const times = p.is_prn
+          ? `As needed (max ${p.max_daily_doses || '-'}/day)`
+          : (p.times && p.times.length ? p.times.join(', ') : '-');
+        const metaLine = `Period: ${period}  |  ${p.is_prn ? 'Schedule' : 'Times'}: ${times}  |  Qty/dose: ${p.quantity_per_dose || 1}`;
         const instrLine = p.instructions ? `Instructions: ${p.instructions}` : null;
         const docLine = p.doctor_name ? `Prescribed by: ${p.doctor_name}` : null;
 

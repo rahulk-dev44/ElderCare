@@ -44,4 +44,28 @@ function validAvatarUrl(raw) {
   return raw;
 }
 
-module.exports = { isValidDate, isEmail, str, parseId, optionalText, validAvatarUrl };
+// Optional phone number: spaces/dashes stripped, international format, null when empty.
+function optionalPhone(raw, label = 'phone') {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== 'string') throw badRequest(`${label} must be text`);
+  const number = raw.trim().replace(/[\s()-]/g, '');
+  if (!number) return null;
+  if (!/^\+?[1-9]\d{7,14}$/.test(number)) {
+    throw badRequest(`${label} must be a valid phone number, e.g. +919876543210`);
+  }
+  return number;
+}
+
+const BLOOD_GROUPS = new Set(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']);
+function optionalBloodGroup(raw) {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw !== 'string') throw badRequest('blood_group must be text');
+  const val = raw.trim().toUpperCase();
+  if (!val) return null;
+  if (!BLOOD_GROUPS.has(val)) throw badRequest('blood_group must be one of A+, A-, B+, B-, AB+, AB-, O+, O-');
+  return val;
+}
+
+module.exports = {
+  isValidDate, isEmail, str, parseId, optionalText, validAvatarUrl, optionalPhone, optionalBloodGroup,
+};
