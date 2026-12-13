@@ -6,6 +6,7 @@ const pool = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, notFound, conflict, asyncHandler } = require('../utils/errors');
 const { isValidDate, str, parseId, optionalText } = require('../utils/validate');
+const { syncMedicineFromBatches } = require('../utils/batchStock');
 
 const router = express.Router();
 
@@ -121,16 +122,23 @@ router.post('/', authenticate, requireRole('manager'), asyncHandler(async (req, 
   const unit = b.unit === undefined || b.unit === null || b.unit === '' ? 'tablet' : validUnit(b.unit);
   const limit = b.low_stock_limit === undefined ? 10 : wholeNumber(b.low_stock_limit, 'low_stock_limit');
   const expiry = b.expiry_date === undefined ? null : validExpiry(b.expiry_date);
+  const batchNo = optionalText(b.batch_number, 60, 'batch_number');
 
-  const [result] = await pool.query(
-    'INSERT INTO medicines (name, unit, stock, low_stock_limit, expiry_date) VALUES (?, ?, ?, ?, ?)',
-    [name, unit, stock, limit, expiry]);
-  if (stock > 0) {
-    await pool.query(
-      "INSERT INTO stock_logs (medicine_id, user_id, change_amount, balance_after, reason, note) VALUES (?, ?, ?, ?, 'initial', 'Initial stock')",
-      [result.insertId, req.user.id, stock, stock]);
-  }
-  res.status(201).json(await loadMedicine(result.insertId));
+  const med = await withTransaction(async (conn) => {
+    const [result] = await conn.query(
+      'INSERT INTO medicines (name, unit, stock, low_stock_limit, expiry_date) VALUES (?, ?, ?, ?, ?)',
+      [name, unit, stock, limit, expiry]);
+    if (stock > 0) {
+      await conn.query(
+        'INSERT INTO medicine_batches (medicine_id, batch_number, quantity, expiry_date, received_at) VALUES (?, ?, ?, ?, CURDATE())',
+        [result.insertId, batchNo || `LOT-${String(result.insertId).padStart(3, '0')}-A`, stock, expiry]);
+      await conn.query(
+        "INSERT INTO stock_logs (medicine_id, user_id, change_amount, balance_after, reason, note) VALUES (?, ?, ?, ?, 'initial', 'Initial stock')",
+        [result.insertId, req.user.id, stock, stock]);
+    }
+    return loadMedicine(result.insertId, conn);
+  });
+  res.status(201).json(med);
 }));
 
 // PATCH /api/medicines/:id   (manager)  any of: name, unit, low_stock_limit, expiry_date, is_active
@@ -166,7 +174,7 @@ router.patch('/:id', authenticate, requireRole('manager'), asyncHandler(async (r
   res.json(await loadMedicine(id));
 }));
 
-// POST /api/medicines/:id/restock   (manager)  body: { quantity, note? }
+// POST /api/medicines/:id/restock   (manager)  body: { quantity, batch_number?, expiry_date?, note? }
 router.post('/:id/restock', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
   const id = parseId(req.params.id, 'medicine id');
   const q = Number(req.body.quantity);
@@ -175,17 +183,67 @@ router.post('/:id/restock', authenticate, requireRole('manager'), asyncHandler(a
     throw badRequest('quantity must be a whole number from 1 to 100000');
   }
   const note = optionalText(req.body.note, 255, 'note');
+  const batchNumber = optionalText(req.body.batch_number, 60, 'batch_number');
+  const expiryDate = req.body.expiry_date !== undefined ? validExpiry(req.body.expiry_date) : undefined;
+
   const med = await withTransaction(async (conn) => {
-    const [rows] = await conn.query('SELECT id, stock FROM medicines WHERE id = ? FOR UPDATE', [id]);
+    const [rows] = await conn.query('SELECT id, stock, expiry_date FROM medicines WHERE id = ? FOR UPDATE', [id]);
     if (!rows.length) throw notFound('Medicine not found');
-    const nextStock = rows[0].stock + q;
-    await conn.query('UPDATE medicines SET stock = ? WHERE id = ?', [nextStock, id]);
+
+    const effectiveExpiry = expiryDate !== undefined ? expiryDate : rows[0].expiry_date;
+    const lotLabel = batchNumber || `LOT-${String(id).padStart(3, '0')}-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}`;
+
+    await conn.query(
+      'INSERT INTO medicine_batches (medicine_id, batch_number, quantity, expiry_date, received_at) VALUES (?, ?, ?, ?, CURDATE())',
+      [id, lotLabel, q, effectiveExpiry]);
+
+    const nextStock = await syncMedicineFromBatches(conn, id);
+    const logNote = note ? `${lotLabel}: ${note}` : `Batch ${lotLabel}`;
     await conn.query(
       "INSERT INTO stock_logs (medicine_id, user_id, change_amount, balance_after, reason, note) VALUES (?, ?, ?, ?, 'restock', ?)",
-      [id, req.user.id, q, nextStock, note]);
+      [id, req.user.id, q, nextStock, logNote.slice(0, 255)]);
     return loadMedicine(id, conn);
   });
   res.json(med);
+}));
+
+// GET /api/medicines/:id/batches   (manager)
+router.get('/:id/batches', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'medicine id');
+  if (!(await loadMedicine(id))) throw notFound('Medicine not found');
+  const [rows] = await pool.query(
+    `SELECT id, medicine_id, batch_number, quantity, expiry_date, received_at,
+            (expiry_date IS NOT NULL AND expiry_date < CURDATE()) AS is_expired,
+            (expiry_date IS NOT NULL AND expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)) AS expires_soon
+       FROM medicine_batches
+      WHERE medicine_id = ? AND is_active = 1 AND quantity > 0
+      ORDER BY (expiry_date IS NULL) ASC, expiry_date ASC, id ASC`,
+    [id]);
+  res.json(rows.map((r) => ({ ...r, is_expired: !!r.is_expired, expires_soon: !!r.expires_soon })));
+}));
+
+// POST /api/medicines/:id/batches/:batchId/discard   (manager)
+router.post('/:id/batches/:batchId/discard', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'medicine id');
+  const batchId = parseId(req.params.batchId, 'batch id');
+  const note = optionalText(req.body?.note, 255, 'note') || 'Expired/damaged batch discarded';
+
+  const result = await withTransaction(async (conn) => {
+    const [bRows] = await conn.query(
+      'SELECT id, batch_number, quantity FROM medicine_batches WHERE id = ? AND medicine_id = ? AND is_active = 1 FOR UPDATE',
+      [batchId, id]);
+    if (!bRows.length) throw notFound('Batch not found');
+    const qty = bRows[0].quantity;
+    await conn.query('UPDATE medicine_batches SET quantity = 0, is_active = 0 WHERE id = ?', [batchId]);
+    const nextStock = await syncMedicineFromBatches(conn, id);
+    if (qty > 0) {
+      await conn.query(
+        "INSERT INTO stock_logs (medicine_id, user_id, change_amount, balance_after, reason, note) VALUES (?, ?, ?, ?, 'adjustment', ?)",
+        [id, req.user.id, -qty, nextStock, `${bRows[0].batch_number}: ${note}`.slice(0, 255)]);
+    }
+    return loadMedicine(id, conn);
+  });
+  res.json(result);
 }));
 
 // POST /api/medicines/:id/adjust   (manager)  body: { delta, note }
@@ -201,14 +259,41 @@ router.post('/:id/adjust', authenticate, requireRole('manager'), asyncHandler(as
   if (!note) throw badRequest('note is required for stock adjustments');
 
   const med = await withTransaction(async (conn) => {
-    const [rows] = await conn.query('SELECT id, stock FROM medicines WHERE id = ? FOR UPDATE', [id]);
+    const [rows] = await conn.query('SELECT id, stock, expiry_date FROM medicines WHERE id = ? FOR UPDATE', [id]);
     if (!rows.length) throw notFound('Medicine not found');
     const nextStock = rows[0].stock + delta;
     if (nextStock < 0) throw badRequest(`Stock cannot go below 0 (current stock is ${rows[0].stock})`);
-    await conn.query('UPDATE medicines SET stock = ? WHERE id = ?', [nextStock, id]);
+
+    const [batches] = await conn.query(
+      `SELECT id, quantity FROM medicine_batches
+        WHERE medicine_id = ? AND is_active = 1
+        ORDER BY (expiry_date IS NULL) ASC, expiry_date ASC, id ASC FOR UPDATE`,
+      [id]);
+
+    if (delta > 0) {
+      if (batches.length) {
+        await conn.query('UPDATE medicine_batches SET quantity = quantity + ? WHERE id = ?', [delta, batches[0].id]);
+      } else {
+        await conn.query(
+          'INSERT INTO medicine_batches (medicine_id, batch_number, quantity, expiry_date, received_at) VALUES (?, ?, ?, ?, CURDATE())',
+          [id, `ADJ-${Date.now().toString().slice(-4)}`, delta, rows[0].expiry_date]);
+      }
+    } else {
+      let rem = -delta;
+      for (const b of batches) {
+        if (rem <= 0) break;
+        const take = Math.min(rem, b.quantity);
+        if (take > 0) {
+          await conn.query('UPDATE medicine_batches SET quantity = quantity - ? WHERE id = ?', [take, b.id]);
+          rem -= take;
+        }
+      }
+    }
+
+    const synced = await syncMedicineFromBatches(conn, id);
     await conn.query(
       "INSERT INTO stock_logs (medicine_id, user_id, change_amount, balance_after, reason, note) VALUES (?, ?, ?, ?, 'adjustment', ?)",
-      [id, req.user.id, delta, nextStock, note]);
+      [id, req.user.id, delta, synced, note]);
     return loadMedicine(id, conn);
   });
   res.json(med);
