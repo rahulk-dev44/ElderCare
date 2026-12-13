@@ -209,13 +209,16 @@ function PrnCard({ prn, onGiven, toast }) {
       </p>
       {prn.instructions && <p className="muted">{prn.instructions}</p>}
       {prn.allergies && <p className="allergy">{t('Allergy: {allergies}', { allergies: prn.allergies })}</p>}
+      {prn.is_expired && (
+        <p className="allergy" role="alert">{t('Expired on {date} — do not give', { date: prn.expiry_date })}</p>
+      )}
       {prn.last_given_at && (
         <p className="muted small">{t('Last given at {time}', { time: formatTime(prn.last_given_at) })}</p>
       )}
 
       {limitReached ? (
         <p className="muted small" style={{ marginTop: '0.6rem' }}>{t('Daily PRN limit reached')}</p>
-      ) : !askNote ? (
+      ) : prn.is_expired ? null : !askNote ? (
         <div className="dose-actions">
           <button type="button" className="btn btn-give" onClick={() => setAskNote(true)} disabled={busy}>
             {t('Give PRN dose')}

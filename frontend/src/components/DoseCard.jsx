@@ -77,10 +77,15 @@ export default function DoseCard({ dose, onChanged }) {
       </p>
       {dose.instructions && <p className="muted">{dose.instructions}</p>}
       {dose.allergies && <p className="allergy">{t('Allergy: {allergies}', { allergies: dose.allergies })}</p>}
+      {dose.is_expired && (
+        <p className="allergy" role="alert">
+          {t('Expired on {date} — do not give', { date: dose.expiry_date })}
+        </p>
+      )}
 
       {!askReason ? (
         <div className="dose-actions">
-          <button className="btn btn-give" onClick={give} disabled={busy}>{t('Given')}</button>
+          <button className="btn btn-give" onClick={give} disabled={busy || dose.is_expired}>{t('Given')}</button>
           <button className="btn btn-skip" onClick={() => setAskReason(true)} disabled={busy}>{t('Not given')}</button>
         </div>
       ) : (

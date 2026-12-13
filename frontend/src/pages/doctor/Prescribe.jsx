@@ -5,6 +5,7 @@ import { useLanguage } from '../../language';
 import Avatar from '../../components/Avatar';
 import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
+import { allergyMatches } from '../../utils';
 import '../people.css';
 import '../medicine.css';
 
@@ -13,15 +14,6 @@ const PRESETS = [
   { label: 'Twice a day', times: ['08:00', '20:00'] },
   { label: 'Three times a day', times: ['08:00', '14:00', '20:00'] },
 ];
-const GENERIC_WORDS = ['drug', 'drugs', 'allergy', 'allergies', 'medicine', 'medicines', 'food', 'foods'];
-
-// Words from the resident's allergy text that also appear in the medicine's name
-function allergyMatches(allergies, medicineName) {
-  if (!allergies || !medicineName) return [];
-  const name = medicineName.toLowerCase();
-  const words = allergies.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !GENERIC_WORDS.includes(w));
-  return words.filter((w) => name.includes(w));
-}
 
 // Step 2: the prescription form for one resident (doctor only).
 export default function Prescribe() {
@@ -55,6 +47,7 @@ export default function Prescribe() {
   const medicine = medicines.find((m) => String(m.id) === medicineId);
   const matches = allergyMatches(resident?.allergies, medicine?.name);
   const alreadyOn = resident?.prescriptions.find((p) => String(p.medicine_id) === medicineId);
+  const isExpired = Boolean(medicine?.expiry_date && medicine.expiry_date < today);
 
   const setTimeAt = (i, value) => setTimes(times.map((t, idx) => (idx === i ? value : t)));
 
@@ -63,6 +56,12 @@ export default function Prescribe() {
     setError('');
     if (!isPrn && times.some((t) => !t)) return setError('Please fill in every time, or remove the empty one');
     if (!isPrn && new Set(times).size !== times.length) return setError('The same time is listed twice');
+    if (matches.length > 0 && !window.confirm(`Possible allergy conflict (${matches.join(', ')}) for ${resident.name}. Prescribe anyway?`)) {
+      return;
+    }
+    if (isExpired && !window.confirm(`${medicine.name} expired on ${medicine.expiry_date}. Prescribe anyway?`)) {
+      return;
+    }
 
     setBusy(true);
     try {
@@ -131,7 +130,9 @@ export default function Prescribe() {
           </div>
         )}
         {alreadyOn && <div className="warn-box">{resident.name} already has an active prescription for this medicine.</div>}
+        {isExpired && <div className="allergy-box" role="alert">This medicine expired on {medicine.expiry_date}. Doses cannot be given until replaced.</div>}
         {medicine && medicine.stock === 0 && <div className="warn-box">This medicine is out of stock. Doses cannot be given until it is restocked.</div>}
+        {medicine && medicine.stock > 0 && medicine.is_low_stock && <div className="warn-box">Low stock: only {medicine.stock} {medicine.unit}(s) left.</div>}
 
         <label htmlFor="pf-qty">Units per dose</label>
         <input id="pf-qty" type="number" inputMode="numeric" min={1} max={20} value={quantity}

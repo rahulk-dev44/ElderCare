@@ -45,6 +45,36 @@ export function medLabel(d) {
   return d.medicine_name.includes(d.dosage) ? d.medicine_name : `${d.medicine_name} \u00b7 ${d.dosage}`;
 }
 
+const GENERIC_ALLERGY_WORDS = new Set(['drug', 'drugs', 'allergy', 'allergies', 'medicine', 'medicines', 'food', 'foods']);
+const ALLERGY_CLASSES = [
+  ['penicillin', 'amoxicillin', 'ampicillin', 'augmentin', 'piperacillin', 'cloxacillin'],
+  ['sulfa', 'sulfonamide', 'sulfamethoxazole', 'trimethoprim', 'cotrimoxazole', 'bactrim', 'sulfasalazine', 'furosemide'],
+  ['nsaid', 'aspirin', 'ibuprofen', 'naproxen', 'diclofenac', 'ketorolac', 'celecoxib'],
+  ['statin', 'atorvastatin', 'rosuvastatin', 'simvastatin', 'pravastatin'],
+  ['cephalosporin', 'cefixime', 'ceftriaxone', 'cephalexin', 'cefuroxime'],
+  ['macrolide', 'azithromycin', 'erythromycin', 'clarithromycin'],
+  ['paracetamol', 'acetaminophen', 'crocin', 'dolo'],
+];
+
+// Matches direct words or related drug-class synonyms between a resident's allergies and a medicine name.
+export function allergyMatches(allergies, medicineName) {
+  if (!allergies || !medicineName) return [];
+  const name = medicineName.toLowerCase();
+  const words = allergies.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !GENERIC_ALLERGY_WORDS.has(w));
+  const matched = new Set();
+  for (const w of words) {
+    if (name.includes(w)) matched.add(w);
+    for (const group of ALLERGY_CLASSES) {
+      if (group.some((term) => term.includes(w) || w.includes(term))) {
+        for (const synonym of group) {
+          if (name.includes(synonym)) matched.add(`${w} (${synonym})`);
+        }
+      }
+    }
+  }
+  return [...matched];
+}
+
 /** Runs `load` on mount, on a polling interval, and when the tab/window regains focus. */
 export function useAutoRefresh(load, intervalMs) {
   useEffect(() => {
