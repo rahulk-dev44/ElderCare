@@ -3,7 +3,7 @@ import { useAuth } from './auth/AuthContext';
 import ProtectedRoute from './auth/ProtectedRoute';
 import Layout from './components/Layout';
 import { roleHome } from './nav';
-import Login from './pages/Login';
+import Landing from './pages/Landing';
 import Today from './pages/caregiver/Today';
 import ManagerDashboard from './pages/manager/Dashboard';
 import ManagerResidents from './pages/manager/Residents';
@@ -23,8 +23,9 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/login" element={user ? <Navigate to={roleHome[user.role]} replace /> : <Login />} />
-      <Route path="/" element={<Navigate to={user ? roleHome[user.role] : '/login'} replace />} />
+      {/* Signed-out landing page (photos + features + sign-in form) */}
+      <Route path="/login" element={user ? <Navigate to={roleHome[user.role]} replace /> : <Landing />} />
+      <Route path="/" element={user ? <Navigate to={roleHome[user.role]} replace /> : <Landing />} />
 
       {/* Every page below is inside the Layout (top bar + tab bar) */}
       <Route element={<Layout />}>

@@ -77,10 +77,7 @@ input, select { width: 100%; padding: 0.7rem 0.8rem; border: 1px solid var(--lin
 input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px solid #5eead4; outline-offset: 1px; }
 .error-box { background: var(--bad-l); color: var(--bad); padding: 0.7rem 0.9rem; border-radius: 10px; margin-top: 0.8rem; font-weight: 600; }
 
-/* login */
-.login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1rem; background: linear-gradient(160deg, var(--teal-d), var(--teal)); }
-.login-card { background: #fff; width: 100%; max-width: 380px; border-radius: 16px; padding: 1.6rem 1.4rem; }
-.login-card h1 { color: var(--teal-d); font-size: 1.8rem; }
+/* login dev shortcuts (components/LoginForm.jsx) */
 .demo { margin-top: 1.2rem; border-top: 1px dashed var(--line); padding-top: 0.8rem; }
 
 /* dashboard tiles */
