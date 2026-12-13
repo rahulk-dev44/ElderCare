@@ -16,7 +16,8 @@ const CREATE_DOSES = `
     FROM schedules s
     JOIN prescriptions p ON p.id = s.prescription_id
     JOIN residents r     ON r.id = p.resident_id AND r.is_active = 1
-   WHERE p.is_active = 1
+   WHERE s.is_active = 1
+     AND p.is_active = 1
      AND p.start_date <= CURDATE()
      AND (p.end_date IS NULL OR p.end_date >= CURDATE())`;
 

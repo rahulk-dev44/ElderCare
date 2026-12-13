@@ -12,11 +12,13 @@ router.use('/dashboard', require('./dashboard'));
 router.use('/alerts', require('./alerts'));
 router.use('/settings', require('./settings'));
 router.use('/whatsapp', require('./whatsapp'));
+router.use('/shift-notes', require('./shiftNotes'));
 
 // ---- Person B -------------------------------------------------------------
 router.use('/users', require('./users'));
 router.use('/residents', require('./residents'));
 router.use('/health-reports', require('./healthReports'));
+router.use('/vitals', require('./vitals'));
 
 // ---- Person C -------------------------------------------------------------
 router.use('/medicines', require('./medicines'));

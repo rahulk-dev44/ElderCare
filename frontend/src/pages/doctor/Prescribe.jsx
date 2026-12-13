@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
 import { useLanguage } from '../../language';
+import Avatar from '../../components/Avatar';
 import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
+import { allergyMatches } from '../../utils';
 import '../people.css';
 import '../medicine.css';
 
@@ -12,15 +14,6 @@ const PRESETS = [
   { label: 'Twice a day', times: ['08:00', '20:00'] },
   { label: 'Three times a day', times: ['08:00', '14:00', '20:00'] },
 ];
-const GENERIC_WORDS = ['drug', 'drugs', 'allergy', 'allergies', 'medicine', 'medicines', 'food', 'foods'];
-
-// Words from the resident's allergy text that also appear in the medicine's name
-function allergyMatches(allergies, medicineName) {
-  if (!allergies || !medicineName) return [];
-  const name = medicineName.toLowerCase();
-  const words = allergies.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !GENERIC_WORDS.includes(w));
-  return words.filter((w) => name.includes(w));
-}
 
 // Step 2: the prescription form for one resident (doctor only).
 export default function Prescribe() {
@@ -39,6 +32,8 @@ export default function Prescribe() {
   const [instructions, setInstructions] = useState('');
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState('');
+  const [isPrn, setIsPrn] = useState(false);
+  const [maxDailyDoses, setMaxDailyDoses] = useState(3);
   const [times, setTimes] = useState(['08:00']);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -52,14 +47,21 @@ export default function Prescribe() {
   const medicine = medicines.find((m) => String(m.id) === medicineId);
   const matches = allergyMatches(resident?.allergies, medicine?.name);
   const alreadyOn = resident?.prescriptions.find((p) => String(p.medicine_id) === medicineId);
+  const isExpired = Boolean(medicine?.expiry_date && medicine.expiry_date < today);
 
   const setTimeAt = (i, value) => setTimes(times.map((t, idx) => (idx === i ? value : t)));
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
-    if (times.some((t) => !t)) return setError('Please fill in every time, or remove the empty one');
-    if (new Set(times).size !== times.length) return setError('The same time is listed twice');
+    if (!isPrn && times.some((t) => !t)) return setError('Please fill in every time, or remove the empty one');
+    if (!isPrn && new Set(times).size !== times.length) return setError('The same time is listed twice');
+    if (matches.length > 0 && !window.confirm(`Possible allergy conflict (${matches.join(', ')}) for ${resident.name}. Prescribe anyway?`)) {
+      return;
+    }
+    if (isExpired && !window.confirm(`${medicine.name} expired on ${medicine.expiry_date}. Prescribe anyway?`)) {
+      return;
+    }
 
     setBusy(true);
     try {
@@ -68,9 +70,10 @@ export default function Prescribe() {
         medicine_id: Number(medicineId),
         quantity_per_dose: Number(quantity),
         instructions: instructions.trim() || null,
+        is_prn: isPrn,
+        ...(isPrn ? { max_daily_doses: Number(maxDailyDoses) } : { times }),
         start_date: startDate,
         end_date: endDate || null,
-        times,
       });
       toast(`Prescription saved for ${resident.name}`);
       navigate(`/doctor/residents/${residentId}`);
@@ -93,10 +96,15 @@ export default function Prescribe() {
   return (
     <section>
       <Link className="back" to="/doctor/prescribe">&larr; Choose resident</Link>
-      <h2>{t('Prescribe for {name}', { name: resident.name })}</h2>
-      <p className="muted small">
-        Age {resident.age} &middot; Caregiver: {resident.caregiver_name || 'Not assigned'}
-      </p>
+      <div className="resident-id-row" style={{ marginBottom: '0.4rem' }}>
+        <Avatar user={resident} size={46} />
+        <div>
+          <h2>{t('Prescribe for {name}', { name: resident.name })}</h2>
+          <p className="muted small" style={{ margin: 0 }}>
+            Age {resident.age} &middot; Caregiver: {resident.caregiver_name || 'Not assigned'}
+          </p>
+        </div>
+      </div>
       {resident.allergies && <div className="allergy-box">Allergy: {resident.allergies}</div>}
 
       {resident.prescriptions.length > 0 && (
@@ -122,7 +130,9 @@ export default function Prescribe() {
           </div>
         )}
         {alreadyOn && <div className="warn-box">{resident.name} already has an active prescription for this medicine.</div>}
+        {isExpired && <div className="allergy-box" role="alert">This medicine expired on {medicine.expiry_date}. Doses cannot be given until replaced.</div>}
         {medicine && medicine.stock === 0 && <div className="warn-box">This medicine is out of stock. Doses cannot be given until it is restocked.</div>}
+        {medicine && medicine.stock > 0 && medicine.is_low_stock && <div className="warn-box">Low stock: only {medicine.stock} {medicine.unit}(s) left.</div>}
 
         <label htmlFor="pf-qty">Units per dose</label>
         <input id="pf-qty" type="number" inputMode="numeric" min={1} max={20} value={quantity}
@@ -145,22 +155,43 @@ export default function Prescribe() {
         </div>
         <p className="hint">Leave the end date empty if the medicine is ongoing.</p>
 
-        <label>Times each day</label>
-        <div className="presets">
-          {PRESETS.map((p) => (
-            <button key={p.label} type="button" className="chip" onClick={() => setTimes(p.times)}>{p.label}</button>
-          ))}
+        <label>{t('Schedule type')}</label>
+        <div className="filters">
+          <button type="button" className={`chip ${!isPrn ? 'chip-on' : ''}`} onClick={() => setIsPrn(false)}>
+            {t('Scheduled times')}
+          </button>
+          <button type="button" className={`chip ${isPrn ? 'chip-on' : ''}`} onClick={() => setIsPrn(true)}>
+            {t('As needed (PRN)')}
+          </button>
         </div>
-        {times.map((t, i) => (
-          <div key={i} className="time-row">
-            <input type="time" value={t} onChange={(e) => setTimeAt(i, e.target.value)} aria-label={`Time ${i + 1}`} required />
-            {times.length > 1 && (
-              <button type="button" className="btn btn-ghost btn-small" onClick={() => setTimes(times.filter((_, idx) => idx !== i))}>Remove</button>
+
+        {isPrn ? (
+          <>
+            <label htmlFor="pf-max">{t('Max doses per day')}</label>
+            <input id="pf-max" type="number" inputMode="numeric" min={1} max={12} value={maxDailyDoses}
+                   onChange={(e) => setMaxDailyDoses(e.target.value)} required />
+            <p className="hint">{t('Caregivers can give this medicine when needed, up to this daily limit.')}</p>
+          </>
+        ) : (
+          <>
+            <label>Times each day</label>
+            <div className="presets">
+              {PRESETS.map((p) => (
+                <button key={p.label} type="button" className="chip" onClick={() => setTimes(p.times)}>{p.label}</button>
+              ))}
+            </div>
+            {times.map((t, i) => (
+              <div key={i} className="time-row">
+                <input type="time" value={t} onChange={(e) => setTimeAt(i, e.target.value)} aria-label={`Time ${i + 1}`} required />
+                {times.length > 1 && (
+                  <button type="button" className="btn btn-ghost btn-small" onClick={() => setTimes(times.filter((_, idx) => idx !== i))}>Remove</button>
+                )}
+              </div>
+            ))}
+            {times.length < 12 && (
+              <button type="button" className="btn btn-outline btn-small" onClick={() => setTimes([...times, ''])}>+ Add another time</button>
             )}
-          </div>
-        ))}
-        {times.length < 12 && (
-          <button type="button" className="btn btn-outline btn-small" onClick={() => setTimes([...times, ''])}>+ Add another time</button>
+          </>
         )}
 
         {error && <div className="error-box" role="alert">{error}</div>}

@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import api, { errorCode, errorMessage } from '../api';
+import Avatar from './Avatar';
 import { useToast } from './Toast';
 import { useLanguage } from '../language';
 import { formatTime, medLabel, minutesLate, minutesUntil } from '../utils';
@@ -65,17 +67,25 @@ export default function DoseCard({ dose, onChanged }) {
                   : <span className="badge badge-scheduled">{t('Scheduled')}</span>}
       </div>
 
-      <h3 className="dose-resident">{dose.resident_name}</h3>
+      <Link to={`/caregiver/residents/${dose.resident_id}`} className="resident-id-row resident-link-inline" style={{ margin: '0.35rem 0 0.25rem' }}>
+        <Avatar user={{ name: dose.resident_name, avatar_url: dose.resident_avatar_url }} size={38} />
+        <h3 className="dose-resident" style={{ margin: 0 }}>{dose.resident_name}</h3>
+      </Link>
       <p className="dose-med">
         {medLabel(dose)}
         {dose.quantity_per_dose > 1 && ` (${dose.quantity_per_dose} units)`}
       </p>
       {dose.instructions && <p className="muted">{dose.instructions}</p>}
       {dose.allergies && <p className="allergy">{t('Allergy: {allergies}', { allergies: dose.allergies })}</p>}
+      {dose.is_expired && (
+        <p className="allergy" role="alert">
+          {t('Expired on {date} — do not give', { date: dose.expiry_date })}
+        </p>
+      )}
 
       {!askReason ? (
         <div className="dose-actions">
-          <button className="btn btn-give" onClick={give} disabled={busy}>{t('Given')}</button>
+          <button className="btn btn-give" onClick={give} disabled={busy || dose.is_expired}>{t('Given')}</button>
           <button className="btn btn-skip" onClick={() => setAskReason(true)} disabled={busy}>{t('Not given')}</button>
         </div>
       ) : (

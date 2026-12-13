@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
 import { useLanguage } from '../../language';
+import Avatar from '../../components/Avatar';
 import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { formatTime, medLabel } from '../../utils';
@@ -138,7 +139,10 @@ export default function MissedDoses() {
                         ? <span className="tag tag-warn">Not given in time</span>
                         : <span className="tag tag-muted">Caregiver reported</span>}
                     </div>
-                    <h3><Link to={`${residentsPath}/${d.resident_id}`}>{d.resident_name}</Link></h3>
+                    <div className="resident-id-row" style={{ margin: '0.25rem 0' }}>
+                      <Avatar user={{ name: d.resident_name, avatar_url: d.resident_avatar_url }} size={34} />
+                      <h3 style={{ margin: 0 }}><Link to={`${residentsPath}/${d.resident_id}`}>{d.resident_name}</Link></h3>
+                    </div>
                     <p style={{ margin: '0.1rem 0' }}>{medLabel(d)}</p>
                     {d.note && d.note !== AUTO_NOTE && <p className="muted small">Reason: {d.note}</p>}
                     {!d.note && <p className="muted small">No reason recorded</p>}

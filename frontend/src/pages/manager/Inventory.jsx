@@ -9,7 +9,7 @@ import '../medicine.css';
 
 const todayStr = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
 const FILTER_ALIASES = { low_stock: 'low', expiring_soon: 'expiring' };
-const VALID_FILTERS = new Set(['all', 'low', 'expiring', 'inactive']);
+const VALID_FILTERS = new Set(['all', 'low', 'expiring', 'supply', 'inactive']);
 
 function normalizeFilter(raw) {
   const mapped = FILTER_ALIASES[raw] || raw;
@@ -56,6 +56,7 @@ export default function Inventory() {
     all: active.length,
     low: active.filter((m) => m.is_low_stock).length,
     expiring: active.filter((m) => expiryState(m)).length,
+    supply: active.filter((m) => m.daily_usage > 0 && m.days_left <= 7).length,
     inactive: (meds || []).filter((m) => !m.is_active).length,
   };
 
@@ -65,6 +66,7 @@ export default function Inventory() {
     if (!m.is_active) return false;
     if (filter === 'low') return m.is_low_stock;
     if (filter === 'expiring') return !!expiryState(m);
+    if (filter === 'supply') return m.daily_usage > 0 && m.days_left <= 7;
     return true;
   });
 
@@ -83,9 +85,10 @@ export default function Inventory() {
           load();
         }} />}
 
-      {meds && (counts.low > 0 || counts.expiring > 0) && (
+      {meds && (counts.low > 0 || counts.expiring > 0 || counts.supply > 0) && (
         <div className="warn-box">
           {counts.low > 0 && <div>{counts.low} {counts.low === 1 ? 'medicine is' : 'medicines are'} low on stock</div>}
+          {counts.supply > 0 && <div>{counts.supply} {counts.supply === 1 ? 'medicine has' : 'medicines have'} ≤7 days of scheduled supply left</div>}
           {counts.expiring > 0 && <div>{counts.expiring} expired or expiring within 30 days</div>}
         </div>
       )}
@@ -94,7 +97,7 @@ export default function Inventory() {
              onChange={(e) => setSearch(e.target.value)} aria-label={t('Search medicines')} />
 
       <div className="filters">
-        {[['all', 'All'], ['low', 'Low stock'], ['expiring', 'Expiring'], ['inactive', 'Inactive']].map(([value, label]) => (
+        {[['all', 'All'], ['low', 'Low stock'], ['supply', '≤7d supply'], ['expiring', 'Expiring'], ['inactive', 'Inactive']].map(([value, label]) => (
           <button key={value} className={`chip ${filter === value ? 'chip-on' : ''}`} onClick={() => changeFilter(value)}>
             {label} {counts[value]}
           </button>
@@ -114,9 +117,25 @@ function MedicineCard({ med, onChanged }) {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [restocking, setRestocking] = useState(false);
+  const [adjusting, setAdjusting] = useState(false);
+  const [showLogs, setShowLogs] = useState(false);
+  const [logs, setLogs] = useState(null);
   const [qty, setQty] = useState('');
+  const [adjDelta, setAdjDelta] = useState('');
+  const [adjNote, setAdjNote] = useState('');
   const [busy, setBusy] = useState(false);
   const exp = expiryState(med);
+
+  async function toggleLogs() {
+    if (showLogs) { setShowLogs(false); return; }
+    setShowLogs(true);
+    try {
+      const res = await api.get(`/medicines/${med.id}/stock-logs`);
+      setLogs(res.data);
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  }
 
   async function restock(amount) {
     setBusy(true);
@@ -125,6 +144,25 @@ function MedicineCard({ med, onChanged }) {
       toast(`${med.name}: stock is now ${res.data.stock}`);
       setRestocking(false);
       setQty('');
+      if (showLogs) setLogs((await api.get(`/medicines/${med.id}/stock-logs`)).data);
+      onChanged();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function adjust(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const res = await api.post(`/medicines/${med.id}/adjust`, { delta: Number(adjDelta), note: adjNote.trim() });
+      toast(`${med.name}: stock adjusted to ${res.data.stock}`);
+      setAdjusting(false);
+      setAdjDelta('');
+      setAdjNote('');
+      if (showLogs) setLogs((await api.get(`/medicines/${med.id}/stock-logs`)).data);
       onChanged();
     } catch (err) {
       toast(errorMessage(err), 'error');
@@ -178,6 +216,14 @@ function MedicineCard({ med, onChanged }) {
         Alert at {med.low_stock_limit} or less
         {med.expiry_date ? ` \u00b7 Expires ${med.expiry_date}` : ' \u00b7 No expiry date'}
       </p>
+      {med.daily_usage > 0 && (
+        <p className="muted small" style={{ marginTop: '0.2rem' }}>
+          <span className={`tag ${med.days_left <= 3 ? 'tag-bad' : med.days_left <= 7 ? 'tag-warn' : ''}`}>
+            ~{med.days_left} {med.days_left === 1 ? 'day' : 'days'} left
+          </span>
+          {' '}({med.daily_usage} {med.unit}/day scheduled)
+        </p>
+      )}
 
       {restocking ? (
         <>
@@ -193,13 +239,48 @@ function MedicineCard({ med, onChanged }) {
             ))}
           </div>
         </>
+      ) : adjusting ? (
+        <form className="form-card" style={{ marginTop: '0.6rem' }} onSubmit={adjust}>
+          <label htmlFor={`adj-d-${med.id}`}>Change (+/- units, e.g. -10)</label>
+          <input id={`adj-d-${med.id}`} type="number" value={adjDelta} onChange={(e) => setAdjDelta(e.target.value)} required />
+          <label htmlFor={`adj-n-${med.id}`}>Reason (required)</label>
+          <input id={`adj-n-${med.id}`} maxLength={255} placeholder="e.g. Expired batch discarded"
+                 value={adjNote} onChange={(e) => setAdjNote(e.target.value)} required />
+          <div className="row-actions">
+            <button type="submit" className="btn btn-primary btn-small" disabled={busy}>Save adjustment</button>
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => setAdjusting(false)} disabled={busy}>Cancel</button>
+          </div>
+        </form>
       ) : (
         <div className="row-actions">
           {med.is_active && <button className="btn btn-primary btn-small" onClick={() => setRestocking(true)}>Restock</button>}
+          {med.is_active && <button className="btn btn-outline btn-small" onClick={() => setAdjusting(true)}>Adjust</button>}
+          <button className="btn btn-outline btn-small" onClick={toggleLogs}>{showLogs ? 'Hide log' : 'Stock log'}</button>
           <button className="btn btn-outline btn-small" onClick={() => setEditing(true)}>Edit</button>
           {med.is_active
             ? <button className="btn btn-danger btn-small" onClick={() => setActive(false)}>Deactivate</button>
             : <button className="btn btn-outline btn-small" onClick={() => setActive(true)}>Reactivate</button>}
+        </div>
+      )}
+
+      {showLogs && (
+        <div className="stock-logs-box">
+          {logs === null && <p className="muted small">Loading stock log…</p>}
+          {logs && logs.length === 0 && <p className="muted small">No stock changes recorded yet.</p>}
+          {logs && logs.map((l) => (
+            <div key={l.id} className="stock-log-row">
+              <span className={`tag ${l.change_amount > 0 ? 'tag-good' : 'tag-muted'}`}>
+                {l.change_amount > 0 ? `+${l.change_amount}` : l.change_amount}
+              </span>
+              <span style={{ flex: 1 }}>
+                <strong>{l.reason.replace('_', ' ')}</strong>
+                {l.note ? ` · ${l.note}` : ''}
+                <span className="muted small" style={{ display: 'block' }}>
+                  {l.user_name} · Bal: {l.balance_after} · {String(l.created_at).slice(0, 16)}
+                </span>
+              </span>
+            </div>
+          ))}
         </div>
       )}
     </article>

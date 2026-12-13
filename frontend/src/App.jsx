@@ -5,6 +5,7 @@ import Layout from './components/Layout';
 import { roleHome } from './nav';
 import Landing from './pages/Landing';
 import Today from './pages/caregiver/Today';
+import CaregiverResidents from './pages/caregiver/Residents';
 import ManagerDashboard from './pages/manager/Dashboard';
 import ManagerResidents from './pages/manager/Residents';
 import Staff from './pages/manager/Staff';
@@ -18,6 +19,7 @@ import ResidentDetail from './pages/shared/ResidentDetail';
 import MissedDoses from './pages/shared/MissedDoses';
 import ManagerSettings from './pages/manager/Settings';
 import DoseHistory from './pages/shared/DoseHistory';
+import ShiftNotes from './pages/shared/ShiftNotes';
 
 export default function App() {
   const { user } = useAuth();
@@ -32,6 +34,10 @@ export default function App() {
       <Route element={<Layout />}>
         {/* ---- Caregiver (Person A) ---- */}
         <Route path="/caregiver/today" element={<ProtectedRoute roles={['caregiver']}><Today /></ProtectedRoute>} />
+        <Route path="/caregiver/residents" element={<ProtectedRoute roles={['caregiver']}><CaregiverResidents /></ProtectedRoute>} />
+        <Route path="/caregiver/residents/:id" element={<ProtectedRoute roles={['caregiver']}><ResidentDetail /></ProtectedRoute>} />
+        <Route path="/caregiver/residents/:id/history" element={<ProtectedRoute roles={['caregiver']}><DoseHistory /></ProtectedRoute>} />
+        <Route path="/caregiver/handoff" element={<ProtectedRoute roles={['caregiver']}><ShiftNotes /></ProtectedRoute>} />
 
         {/* ---- Manager ---- */}
         <Route path="/manager" element={<ProtectedRoute roles={['manager']}><ManagerDashboard /></ProtectedRoute>} />
@@ -42,6 +48,7 @@ export default function App() {
         <Route path="/manager/alerts" element={<ProtectedRoute roles={['manager']}><Alerts /></ProtectedRoute>} />
         <Route path="/manager/medicines" element={<ProtectedRoute roles={['manager']}><Inventory /></ProtectedRoute>} />
         <Route path="/manager/missed" element={<ProtectedRoute roles={['manager']}><MissedDoses /></ProtectedRoute>} />
+        <Route path="/manager/handoff" element={<ProtectedRoute roles={['manager']}><ShiftNotes /></ProtectedRoute>} />
         <Route path="/manager/settings" element={<ProtectedRoute roles={['manager']}><ManagerSettings /></ProtectedRoute>} />
 
         {/* ---- Doctor ---- */}
@@ -52,6 +59,7 @@ export default function App() {
         <Route path="/doctor/prescribe" element={<ProtectedRoute roles={['doctor']}><PrescribePick /></ProtectedRoute>} />
         <Route path="/doctor/prescribe/:residentId" element={<ProtectedRoute roles={['doctor']}><Prescribe /></ProtectedRoute>} />
         <Route path="/doctor/missed" element={<ProtectedRoute roles={['doctor']}><MissedDoses /></ProtectedRoute>} />
+        <Route path="/doctor/handoff" element={<ProtectedRoute roles={['doctor']}><ShiftNotes /></ProtectedRoute>} />
       </Route>
 
       <Route path="*" element={<Navigate to="/" replace />} />

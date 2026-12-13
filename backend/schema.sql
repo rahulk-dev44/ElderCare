@@ -47,6 +47,11 @@ CREATE TABLE residents (
   age          TINYINT UNSIGNED NOT NULL,
   details      TEXT NULL,
   allergies    VARCHAR(255) NULL,
+  avatar_url   TEXT NULL, -- resident photo: /avatars/*.jpg, https URL, or data:image upload
+  blood_group  VARCHAR(10) NULL,
+  emergency_contact_name     VARCHAR(100) NULL,
+  emergency_contact_relation VARCHAR(50) NULL,
+  emergency_contact_phone    VARCHAR(20) NULL,
   caregiver_id INT UNSIGNED NULL,
   is_active    TINYINT(1) NOT NULL DEFAULT 1,
   created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -73,6 +78,8 @@ CREATE TABLE prescriptions (
   dosage            VARCHAR(50) NOT NULL,            -- e.g. '500 mg'
   quantity_per_dose TINYINT UNSIGNED NOT NULL DEFAULT 1,
   instructions      VARCHAR(255) NULL,               -- e.g. 'After food'
+  is_prn            TINYINT(1) NOT NULL DEFAULT 0,   -- 1 = as-needed (no fixed schedule)
+  max_daily_doses   TINYINT UNSIGNED NULL,           -- max doses/day when is_prn = 1
   start_date        DATE NOT NULL,
   end_date          DATE NULL,                       -- NULL = ongoing
   is_active         TINYINT(1) NOT NULL DEFAULT 1,
@@ -87,22 +94,26 @@ CREATE TABLE schedules (
   id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   prescription_id INT UNSIGNED NOT NULL,
   time_of_day     TIME NOT NULL,                     -- e.g. '08:00:00'
+  is_active       TINYINT(1) NOT NULL DEFAULT 1,
   CONSTRAINT fk_sched_presc FOREIGN KEY (prescription_id) REFERENCES prescriptions(id) ON DELETE CASCADE,
   UNIQUE KEY uq_sched (prescription_id, time_of_day)
 ) ENGINE=InnoDB;
 
 CREATE TABLE dose_logs (
-  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  schedule_id  INT UNSIGNED NOT NULL,
-  scheduled_at DATETIME NOT NULL,                    -- the exact due time
-  status       ENUM('pending','given','missed') NOT NULL DEFAULT 'pending',
-  given_at     DATETIME NULL,
-  given_by     INT UNSIGNED NULL,
-  note         VARCHAR(255) NULL,                    -- reason when not given
-  CONSTRAINT fk_dose_sched FOREIGN KEY (schedule_id) REFERENCES schedules(id),
-  CONSTRAINT fk_dose_user  FOREIGN KEY (given_by)    REFERENCES users(id),
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  schedule_id     INT UNSIGNED NULL,                 -- NULL for ad-hoc PRN doses
+  prescription_id INT UNSIGNED NULL,                 -- set for ad-hoc PRN doses
+  scheduled_at    DATETIME NOT NULL,                 -- the exact due time (or given time for PRN)
+  status          ENUM('pending','given','missed') NOT NULL DEFAULT 'pending',
+  given_at        DATETIME NULL,
+  given_by        INT UNSIGNED NULL,
+  note            VARCHAR(255) NULL,                 -- reason when not given, or PRN note
+  CONSTRAINT fk_dose_sched FOREIGN KEY (schedule_id)     REFERENCES schedules(id),
+  CONSTRAINT fk_dose_presc FOREIGN KEY (prescription_id) REFERENCES prescriptions(id),
+  CONSTRAINT fk_dose_user  FOREIGN KEY (given_by)        REFERENCES users(id),
   UNIQUE KEY uq_dose (schedule_id, scheduled_at),    -- cron can never create duplicates
-  INDEX idx_dose_status_time (status, scheduled_at)
+  INDEX idx_dose_status_time (status, scheduled_at),
+  INDEX idx_dose_presc_time (prescription_id, scheduled_at)
 ) ENGINE=InnoDB;
 
 CREATE TABLE alert_logs (
@@ -152,6 +163,49 @@ CREATE TABLE health_reports (
   INDEX idx_hr_resident (resident_id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE resident_vitals (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  resident_id     INT UNSIGNED NOT NULL,
+  recorded_by     INT UNSIGNED NOT NULL,
+  recorded_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  systolic_bp     SMALLINT UNSIGNED NULL,
+  diastolic_bp    SMALLINT UNSIGNED NULL,
+  blood_sugar     SMALLINT UNSIGNED NULL,
+  temperature_c   DECIMAL(4,1) NULL,
+  pulse_bpm       SMALLINT UNSIGNED NULL,
+  spo2_pct        TINYINT UNSIGNED NULL,
+  notes           VARCHAR(500) NULL,
+  CONSTRAINT fk_vitals_res  FOREIGN KEY (resident_id) REFERENCES residents(id),
+  CONSTRAINT fk_vitals_user FOREIGN KEY (recorded_by) REFERENCES users(id),
+  INDEX idx_vitals_res_time (resident_id, recorded_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE stock_logs (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  medicine_id     INT UNSIGNED NOT NULL,
+  user_id         INT UNSIGNED NOT NULL,
+  change_amount   INT NOT NULL,
+  balance_after   INT UNSIGNED NOT NULL,
+  reason          ENUM('initial','restock','dose_given','adjustment') NOT NULL,
+  note            VARCHAR(255) NULL,
+  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sl_med  FOREIGN KEY (medicine_id) REFERENCES medicines(id),
+  CONSTRAINT fk_sl_user FOREIGN KEY (user_id)     REFERENCES users(id),
+  INDEX idx_sl_med_time (medicine_id, created_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE shift_notes (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  resident_id INT UNSIGNED NULL,
+  author_id   INT UNSIGNED NOT NULL,
+  shift       ENUM('morning','afternoon','night') NOT NULL DEFAULT 'morning',
+  note        TEXT NOT NULL,
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sn_res    FOREIGN KEY (resident_id) REFERENCES residents(id),
+  CONSTRAINT fk_sn_author FOREIGN KEY (author_id)   REFERENCES users(id),
+  INDEX idx_sn_created (created_at)
+) ENGINE=InnoDB;
+
 -- ---------------------------------------------------------------------
 --  SEED DATA
 -- ---------------------------------------------------------------------
@@ -164,17 +218,17 @@ INSERT INTO users (id, name, email, password_hash, role, avatar_url, phone_numbe
  (4, 'Suresh Kumar',   'suresh@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver', '/avatars/avatar-4.jpg', '+919845012348', '45 Temple Street, Bengaluru, Karnataka 560003', 'Caregiver');
 
 -- Residents (1-5 -> Priya, 6-10 -> Suresh; exactly 5 each = the maximum)
-INSERT INTO residents (id, name, age, details, allergies, caregiver_id) VALUES
- (1,  'Lakshmi Devi',     82, 'Room 101. Uses a walking stick.',            NULL,            3),
- (2,  'Ramesh Iyer',      78, 'Room 102. Prefers medicines with water.',     NULL,            3),
- (3,  'Savitri Bai',      85, 'Room 103. Hard of hearing, speak clearly.',   'Penicillin',    3),
- (4,  'Mohan Das',        74, 'Room 104. Early riser.',                      NULL,            3),
- (5,  'Kamala Rao',       80, 'Room 105. Short course of pain relief.',      NULL,            3),
- (6,  'Abdul Rahman',     79, 'Room 201. Needs help with tablets.',          NULL,            4),
- (7,  'Shanta Kumari',    88, 'Room 202. Wheelchair user.',                  NULL,            4),
- (8,  'George Thomas',    76, 'Room 203.',                                   'Sulfa drugs',   4),
- (9,  'Meera Menon',      83, 'Room 204. Takes evening medicine at bedtime.',NULL,            4),
- (10, 'Venkatesh Gowda',  81, 'Room 205.',                                   NULL,            4);
+INSERT INTO residents (id, name, age, details, allergies, avatar_url, blood_group, emergency_contact_name, emergency_contact_relation, emergency_contact_phone, caregiver_id) VALUES
+ (1,  'Lakshmi Devi',     82, 'Room 101. Uses a walking stick.',            NULL,            '/avatars/resident-1.jpg',  'O+',  'Anand Devi',    'Son',      '+919845111001', 3),
+ (2,  'Ramesh Iyer',      78, 'Room 102. Prefers medicines with water.',     NULL,            '/avatars/resident-2.jpg',  'A+',  'Kavita Iyer',   'Daughter', '+919845111002', 3),
+ (3,  'Savitri Bai',      85, 'Room 103. Hard of hearing, speak clearly.',   'Penicillin',    '/avatars/resident-3.jpg',  'B+',  'Rajesh Bai',    'Son',      '+919845111003', 3),
+ (4,  'Mohan Das',        74, 'Room 104. Early riser.',                      NULL,            '/avatars/resident-4.jpg',  'AB+', 'Sunita Das',    'Wife',     '+919845111004', 3),
+ (5,  'Kamala Rao',       80, 'Room 105. Short course of pain relief.',      NULL,            '/avatars/resident-5.jpg',  'O-',  'Prakash Rao',   'Son',      '+919845111005', 3),
+ (6,  'Abdul Rahman',     79, 'Room 201. Needs help with tablets.',          NULL,            '/avatars/resident-6.jpg',  'B-',  'Farida Rahman', 'Daughter', '+919845111006', 4),
+ (7,  'Shanta Kumari',    88, 'Room 202. Wheelchair user.',                  NULL,            '/avatars/resident-7.jpg',  'A-',  'Deepak Kumari', 'Nephew',   '+919845111007', 4),
+ (8,  'George Thomas',    76, 'Room 203.',                                   'Sulfa drugs',   '/avatars/resident-8.jpg',  'O+',  'Mary Thomas',   'Wife',     '+919845111008', 4),
+ (9,  'Meera Menon',      83, 'Room 204. Takes evening medicine at bedtime.',NULL,            '/avatars/resident-9.jpg',  'A+',  'Arun Menon',    'Son',      '+919845111009', 4),
+ (10, 'Venkatesh Gowda',  81, 'Room 205.',                                   NULL,            '/avatars/resident-10.jpg', 'B+',  'Shilpa Gowda',  'Daughter', '+919845111010', 4);
 
 -- Medicines (units = tablets). Aspirin is deliberately LOW on stock and
 -- Calcium + Vitamin D3 expires soon, so those features can be demoed.
@@ -241,6 +295,15 @@ INSERT INTO dose_logs (schedule_id, scheduled_at, status, given_at, given_by, no
 INSERT INTO health_reports (resident_id, doctor_id, notes, report_date) VALUES
  (1, 2, 'Blood sugar stable on current Metformin dose. Review again in 4 weeks.', '2026-11-25'),
  (3, 2, 'Thyroid medicine continued. Advised calcium supplement after lunch.',     '2026-11-25');
+
+INSERT INTO resident_vitals (resident_id, recorded_by, recorded_at, systolic_bp, diastolic_bp, blood_sugar, temperature_c, pulse_bpm, spo2_pct, notes) VALUES
+ (1, 2, '2026-12-01 08:30:00', 128, 82, 118, 36.7, 74, 98, 'Routine morning check; feeling well.'),
+ (2, 3, '2026-12-01 09:15:00', 136, 86, 132, 36.8, 78, 97, 'After breakfast reading.'),
+ (3, 2, '2026-11-30 10:00:00', 122, 78, 104, 36.6, 70, 98, 'Stable on Levothyroxine.');
+
+INSERT INTO shift_notes (resident_id, author_id, shift, note) VALUES
+ (3, 3, 'morning', 'Savitri Bai preferred taking Calcium after lunch today; reminded evening shift.'),
+ (NULL, 1, 'morning', 'Aspirin 75 mg is running low; restock order placed for tomorrow morning.');
 
 -- ---------------------------------------------------------------------
 --  HANDY QUERIES (reference for the API code)

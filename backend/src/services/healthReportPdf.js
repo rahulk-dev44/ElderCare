@@ -53,7 +53,7 @@ function medLabel(item) {
  * Includes resident details (name, age, assigned caregiver) at the top,
  * previously taken medications with dates, prescription history, and doctor notes.
  */
-function buildHealthReportPdf({ resident, takenDoses, prescriptions, reports, generatedBy }) {
+function buildHealthReportPdf({ resident, takenDoses, prescriptions, reports, vitals = [], generatedBy }) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: 'A4',
@@ -324,8 +324,10 @@ function buildHealthReportPdf({ resident, takenDoses, prescriptions, reports, ge
       for (const p of prescriptions) {
         const medTitle = medLabel(p);
         const period = `${formatDate(p.start_date)} to ${p.end_date ? formatDate(p.end_date) : 'Ongoing'}`;
-        const times = p.times && p.times.length ? p.times.join(', ') : '-';
-        const metaLine = `Period: ${period}  |  Times: ${times}  |  Qty/dose: ${p.quantity_per_dose || 1}`;
+        const times = p.is_prn
+          ? `As needed (max ${p.max_daily_doses || '-'}/day)`
+          : (p.times && p.times.length ? p.times.join(', ') : '-');
+        const metaLine = `Period: ${period}  |  ${p.is_prn ? 'Schedule' : 'Times'}: ${times}  |  Qty/dose: ${p.quantity_per_dose || 1}`;
         const instrLine = p.instructions ? `Instructions: ${p.instructions}` : null;
         const docLine = p.doctor_name ? `Prescribed by: ${p.doctor_name}` : null;
 
@@ -387,7 +389,75 @@ function buildHealthReportPdf({ resident, takenDoses, prescriptions, reports, ge
       doc.moveDown(0.3);
     }
 
-    // ---- Section 3: Doctor's Notes & Health Reports ----
+    // ---- Section 3: Recent Vitals ----
+    drawSectionHeader(
+      'Recent Vitals',
+      vitals.length ? `Latest ${vitals.length} recorded vital sign checks (newest first)` : 'Daily vital sign readings'
+    );
+
+    if (vitals.length === 0) {
+      doc
+        .fillColor(COLORS.muted)
+        .font('Helvetica-Oblique')
+        .fontSize(9.5)
+        .text('No vital signs recorded yet.', pageLeft, doc.y);
+      doc.moveDown(0.8);
+    } else {
+      const vCols = [
+        { label: 'Date & Time', width: 105 },
+        { label: 'BP', width: 62 },
+        { label: 'Sugar', width: 58 },
+        { label: 'Temp', width: 52 },
+        { label: 'Pulse', width: 52 },
+        { label: 'SpO2', width: 46 },
+        { label: 'Recorded By', width: 130 },
+      ];
+      const drawVitalsHeader = () => {
+        const hy = doc.y;
+        doc.save();
+        doc.rect(pageLeft, hy, contentWidth, 20).fill(COLORS.tealLight);
+        doc.restore();
+        let x = pageLeft + 6;
+        doc.fillColor(COLORS.tealDark).font('Helvetica-Bold').fontSize(8.5);
+        for (const col of vCols) {
+          doc.text(col.label, x, hy + 6, { width: col.width - 8, lineBreak: false });
+          x += col.width;
+        }
+        doc.y = hy + 22;
+      };
+      drawVitalsHeader();
+      vitals.forEach((v, idx) => {
+        const cells = [
+          formatDateTime(v.recorded_at),
+          v.systolic_bp ? `${v.systolic_bp}/${v.diastolic_bp}` : '-',
+          v.blood_sugar ? `${v.blood_sugar}` : '-',
+          v.temperature_c !== null && v.temperature_c !== undefined ? `${v.temperature_c} C` : '-',
+          v.pulse_bpm ? `${v.pulse_bpm}` : '-',
+          v.spo2_pct ? `${v.spo2_pct}%` : '-',
+          v.recorded_by_name || '-',
+        ];
+        doc.font('Helvetica').fontSize(8.5);
+        const rh = Math.max(18, ...cells.map((val, i) => doc.heightOfString(val, { width: vCols[i].width - 8 }) + 8));
+        ensureSpace(rh + 4, drawVitalsHeader);
+        const ry = doc.y;
+        if (idx % 2 === 1) {
+          doc.save();
+          doc.rect(pageLeft, ry, contentWidth, rh).fill(COLORS.surfaceAlt);
+          doc.restore();
+        }
+        let x = pageLeft + 6;
+        doc.fillColor(COLORS.ink).font('Helvetica').fontSize(8.5);
+        cells.forEach((val, i) => {
+          doc.text(val, x, ry + 4, { width: vCols[i].width - 8 });
+          x += vCols[i].width;
+        });
+        doc.strokeColor(COLORS.line).lineWidth(0.5).moveTo(pageLeft, ry + rh).lineTo(pageRight, ry + rh).stroke();
+        doc.y = ry + rh;
+      });
+      doc.moveDown(0.6);
+    }
+
+    // ---- Section 4: Doctor's Notes & Health Reports ----
     drawSectionHeader(
       "Doctor's Notes & Clinical Updates",
       reports.length

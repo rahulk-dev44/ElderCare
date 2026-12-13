@@ -48,14 +48,14 @@ router.get('/history', authenticate, asyncHandler(async (req, res) => {
 
   const [rows] = await pool.query(
     `SELECT d.id, d.scheduled_at, d.status, d.given_at, d.given_by, gu.name AS given_by_name, d.note,
-            r.id AS resident_id, r.name AS resident_name, r.allergies,
-            m.name AS medicine_name, p.dosage, p.quantity_per_dose, p.instructions
+            r.id AS resident_id, r.name AS resident_name, r.allergies, r.avatar_url AS resident_avatar_url,
+            m.name AS medicine_name, p.dosage, p.quantity_per_dose, p.instructions, p.is_prn
        FROM dose_logs d
-       JOIN schedules s     ON s.id = d.schedule_id
-       JOIN prescriptions p ON p.id = s.prescription_id
-       JOIN residents r     ON r.id = p.resident_id
-       JOIN medicines m     ON m.id = p.medicine_id
-       LEFT JOIN users gu   ON gu.id = d.given_by
+       LEFT JOIN schedules s ON s.id = d.schedule_id
+       JOIN prescriptions p  ON p.id = COALESCE(s.prescription_id, d.prescription_id)
+       JOIN residents r      ON r.id = p.resident_id
+       JOIN medicines m      ON m.id = p.medicine_id
+       LEFT JOIN users gu    ON gu.id = d.given_by
       WHERE r.id = ?
         AND d.scheduled_at >= ?
         AND d.scheduled_at <  DATE_ADD(?, INTERVAL 1 DAY)
