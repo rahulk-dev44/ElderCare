@@ -5,27 +5,57 @@ const express = require('express');
 const pool = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, notFound, conflict, asyncHandler } = require('../utils/errors');
-const { isValidDate, str, parseId } = require('../utils/validate');
+const { isValidDate, str, parseId, optionalText } = require('../utils/validate');
 
 const router = express.Router();
 
-// is_low_stock and expires_soon are worked out here, never stored
+// is_low_stock, expires_soon, and daily_usage are worked out here, never stored
 const MED_SELECT = `
-  SELECT id, name, unit, stock, low_stock_limit, expiry_date, is_active,
-         (stock <= low_stock_limit) AS is_low_stock,
-         (expiry_date IS NOT NULL AND expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)) AS expires_soon
-    FROM medicines`;
+  SELECT m.id, m.name, m.unit, m.stock, m.low_stock_limit, m.expiry_date, m.is_active,
+         (m.stock <= m.low_stock_limit) AS is_low_stock,
+         (m.expiry_date IS NOT NULL AND m.expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)) AS expires_soon,
+         COALESCE((
+           SELECT SUM(p.quantity_per_dose)
+             FROM prescriptions p
+             JOIN residents r ON r.id = p.resident_id AND r.is_active = 1
+             JOIN schedules s ON s.prescription_id = p.id AND s.is_active = 1
+            WHERE p.medicine_id = m.id
+              AND p.is_active = 1 AND p.is_prn = 0
+              AND p.start_date <= CURDATE()
+              AND (p.end_date IS NULL OR p.end_date >= CURDATE())
+         ), 0) AS daily_usage
+    FROM medicines m`;
 
 // Key order matches the example in API.md
-const toMedicine = (r) => ({
-  id: r.id, name: r.name, unit: r.unit, stock: r.stock, low_stock_limit: r.low_stock_limit,
-  expiry_date: r.expiry_date, is_low_stock: !!r.is_low_stock, expires_soon: !!r.expires_soon,
-  is_active: !!r.is_active,
-});
+const toMedicine = (r) => {
+  const dailyUsage = Number(r.daily_usage || 0);
+  return {
+    id: r.id, name: r.name, unit: r.unit, stock: r.stock, low_stock_limit: r.low_stock_limit,
+    expiry_date: r.expiry_date, is_low_stock: !!r.is_low_stock, expires_soon: !!r.expires_soon,
+    daily_usage: dailyUsage,
+    days_left: dailyUsage > 0 ? Math.floor(r.stock / dailyUsage) : null,
+    is_active: !!r.is_active,
+  };
+};
 
-async function loadMedicine(id) {
-  const [rows] = await pool.query(`${MED_SELECT} WHERE id = ?`, [id]);
+async function loadMedicine(id, conn = pool) {
+  const [rows] = await conn.query(`${MED_SELECT} WHERE m.id = ?`, [id]);
   return rows.length ? toMedicine(rows[0]) : null;
+}
+
+async function withTransaction(fn) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const result = await fn(conn);
+    await conn.commit();
+    return result;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 }
 
 // A whole number >= 0 (for stock and low_stock_limit)
@@ -95,6 +125,11 @@ router.post('/', authenticate, requireRole('manager'), asyncHandler(async (req, 
   const [result] = await pool.query(
     'INSERT INTO medicines (name, unit, stock, low_stock_limit, expiry_date) VALUES (?, ?, ?, ?, ?)',
     [name, unit, stock, limit, expiry]);
+  if (stock > 0) {
+    await pool.query(
+      "INSERT INTO stock_logs (medicine_id, user_id, change_amount, balance_after, reason, note) VALUES (?, ?, ?, ?, 'initial', 'Initial stock')",
+      [result.insertId, req.user.id, stock, stock]);
+  }
   res.status(201).json(await loadMedicine(result.insertId));
 }));
 
@@ -131,7 +166,7 @@ router.patch('/:id', authenticate, requireRole('manager'), asyncHandler(async (r
   res.json(await loadMedicine(id));
 }));
 
-// POST /api/medicines/:id/restock   (manager)  body: { quantity }
+// POST /api/medicines/:id/restock   (manager)  body: { quantity, note? }
 router.post('/:id/restock', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
   const id = parseId(req.params.id, 'medicine id');
   const q = Number(req.body.quantity);
@@ -139,10 +174,61 @@ router.post('/:id/restock', authenticate, requireRole('manager'), asyncHandler(a
       || !Number.isInteger(q) || q < 1 || q > 100000) {
     throw badRequest('quantity must be a whole number from 1 to 100000');
   }
-  // one atomic UPDATE: safe even if a caregiver gives a dose at the same moment
-  const [result] = await pool.query('UPDATE medicines SET stock = stock + ? WHERE id = ?', [q, id]);
-  if (result.affectedRows === 0) throw notFound('Medicine not found');
-  res.json(await loadMedicine(id));
+  const note = optionalText(req.body.note, 255, 'note');
+  const med = await withTransaction(async (conn) => {
+    const [rows] = await conn.query('SELECT id, stock FROM medicines WHERE id = ? FOR UPDATE', [id]);
+    if (!rows.length) throw notFound('Medicine not found');
+    const nextStock = rows[0].stock + q;
+    await conn.query('UPDATE medicines SET stock = ? WHERE id = ?', [nextStock, id]);
+    await conn.query(
+      "INSERT INTO stock_logs (medicine_id, user_id, change_amount, balance_after, reason, note) VALUES (?, ?, ?, ?, 'restock', ?)",
+      [id, req.user.id, q, nextStock, note]);
+    return loadMedicine(id, conn);
+  });
+  res.json(med);
+}));
+
+// POST /api/medicines/:id/adjust   (manager)  body: { delta, note }
+// Manual stock correction (damaged, expired batch discarded, physical recount).
+router.post('/:id/adjust', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'medicine id');
+  const delta = Number(req.body.delta);
+  if (req.body.delta === null || req.body.delta === '' || typeof req.body.delta === 'boolean'
+      || !Number.isInteger(delta) || delta === 0 || delta < -100000 || delta > 100000) {
+    throw badRequest('delta must be a non-zero whole number (-100000 to 100000)');
+  }
+  const note = optionalText(req.body.note, 255, 'note');
+  if (!note) throw badRequest('note is required for stock adjustments');
+
+  const med = await withTransaction(async (conn) => {
+    const [rows] = await conn.query('SELECT id, stock FROM medicines WHERE id = ? FOR UPDATE', [id]);
+    if (!rows.length) throw notFound('Medicine not found');
+    const nextStock = rows[0].stock + delta;
+    if (nextStock < 0) throw badRequest(`Stock cannot go below 0 (current stock is ${rows[0].stock})`);
+    await conn.query('UPDATE medicines SET stock = ? WHERE id = ?', [nextStock, id]);
+    await conn.query(
+      "INSERT INTO stock_logs (medicine_id, user_id, change_amount, balance_after, reason, note) VALUES (?, ?, ?, ?, 'adjustment', ?)",
+      [id, req.user.id, delta, nextStock, note]);
+    return loadMedicine(id, conn);
+  });
+  res.json(med);
+}));
+
+// GET /api/medicines/:id/stock-logs   (manager)
+router.get('/:id/stock-logs', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'medicine id');
+  if (!(await loadMedicine(id))) throw notFound('Medicine not found');
+  const limit = Math.min(Math.max(Number(req.query.limit) || 40, 1), 100);
+  const [rows] = await pool.query(
+    `SELECT l.id, l.medicine_id, l.user_id, u.name AS user_name,
+            l.change_amount, l.balance_after, l.reason, l.note, l.created_at
+       FROM stock_logs l
+       JOIN users u ON u.id = l.user_id
+      WHERE l.medicine_id = ?
+      ORDER BY l.created_at DESC, l.id DESC
+      LIMIT ?`,
+    [id, limit]);
+  res.json(rows);
 }));
 
 module.exports = router;

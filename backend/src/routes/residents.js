@@ -80,6 +80,7 @@ async function loadResident(conn, id) {
 
 // GET /api/residents?search=sav
 // manager, doctor: all active residents.  caregiver: ONLY their own residents.
+// Includes 7-day adherence summary per resident.
 router.get('/', authenticate, asyncHandler(async (req, res) => {
   const where = ['r.is_active = 1'];
   const params = [];
@@ -93,7 +94,38 @@ router.get('/', authenticate, asyncHandler(async (req, res) => {
     params.push(`%${search}%`);
   }
   const [rows] = await pool.query(`${RESIDENT_SELECT} WHERE ${where.join(' AND ')} ORDER BY r.name`, params);
-  res.json(rows.map(toResident));
+
+  const adherenceById = {};
+  if (rows.length) {
+    const [adhRows] = await pool.query(
+      `SELECT p.resident_id,
+              SUM(d.status = 'given') AS given_count,
+              SUM(d.status = 'missed') AS missed_count
+         FROM dose_logs d
+         JOIN schedules s ON s.id = d.schedule_id
+         JOIN prescriptions p ON p.id = s.prescription_id
+        WHERE p.resident_id IN (?)
+          AND d.status IN ('given', 'missed')
+          AND d.scheduled_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+          AND d.scheduled_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+        GROUP BY p.resident_id`,
+      [rows.map((r) => r.id)]);
+    for (const a of adhRows) {
+      const given = Number(a.given_count || 0);
+      const missed = Number(a.missed_count || 0);
+      const total = given + missed;
+      adherenceById[a.resident_id] = {
+        given,
+        missed,
+        pct: total > 0 ? Math.round((given * 100) / total) : null,
+      };
+    }
+  }
+
+  res.json(rows.map((r) => ({
+    ...toResident(r),
+    adherence_7d: adherenceById[r.id] || { given: 0, missed: 0, pct: null },
+  })));
 }));
 
 // GET /api/residents/:id  -> resident + current prescriptions
@@ -106,8 +138,9 @@ router.get('/:id', authenticate, asyncHandler(async (req, res) => {
   }
 
   const [prescriptions] = await pool.query(
-    `SELECT p.id, p.medicine_id, m.name AS medicine_name, p.dosage, p.quantity_per_dose,
-            p.instructions, p.is_prn, p.max_daily_doses, p.start_date, p.end_date
+    `SELECT p.id, p.medicine_id, m.name AS medicine_name, m.expiry_date,
+            (m.expiry_date IS NOT NULL AND m.expiry_date < CURDATE()) AS is_expired,
+            p.dosage, p.quantity_per_dose, p.instructions, p.is_prn, p.max_daily_doses, p.start_date, p.end_date
        FROM prescriptions p
        JOIN medicines m ON m.id = p.medicine_id
       WHERE p.resident_id = ? AND p.is_active = 1
@@ -117,7 +150,7 @@ router.get('/:id', authenticate, asyncHandler(async (req, res) => {
   const prnGivenToday = {};
   if (prescriptions.length) {
     const [schedules] = await pool.query(
-      'SELECT prescription_id, time_of_day FROM schedules WHERE prescription_id IN (?) ORDER BY time_of_day',
+      'SELECT prescription_id, time_of_day FROM schedules WHERE prescription_id IN (?) AND is_active = 1 ORDER BY time_of_day',
       [prescriptions.map((p) => p.id)]);
     for (const s of schedules) {
       (timesByPrescription[s.prescription_id] ||= []).push(String(s.time_of_day).slice(0, 5)); // 'HH:MM'
@@ -139,6 +172,7 @@ router.get('/:id', authenticate, asyncHandler(async (req, res) => {
     ...resident,
     prescriptions: prescriptions.map((p) => ({
       ...p,
+      is_expired: !!p.is_expired,
       is_prn: !!p.is_prn,
       max_daily_doses: p.max_daily_doses ?? null,
       prn_given_today: p.is_prn ? (prnGivenToday[p.id] || 0) : undefined,
@@ -219,6 +253,67 @@ router.patch('/:id', authenticate, requireRole('manager'), asyncHandler(async (r
   res.json(resident);
 }));
 
+// POST /api/residents/reassign  (manager)  body: { assignments: [{ resident_id, caregiver_id }] }
+// Atomic bulk/swap reassignment: validates final per-caregiver cap (max 5 active residents)
+// so two full caregivers can swap residents in one request without hitting CAREGIVER_FULL mid-step.
+router.post('/reassign', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
+  const list = req.body?.assignments;
+  if (!Array.isArray(list) || list.length === 0 || list.length > 50) {
+    throw badRequest('assignments must be a non-empty list (max 50)');
+  }
+  const parsed = list.map((item) => ({
+    resident_id: parseId(item?.resident_id, 'resident_id'),
+    caregiver_id: parseId(item?.caregiver_id, 'caregiver_id'),
+  }));
+  if (new Set(parsed.map((p) => p.resident_id)).size !== parsed.length) {
+    throw badRequest('assignments must not contain duplicate resident_id values');
+  }
+
+  const updated = await withTransaction(async (conn) => {
+    const [activeResidents] = await conn.query(
+      'SELECT id, caregiver_id, is_active FROM residents WHERE is_active = 1 FOR UPDATE');
+    const byResId = new Map(activeResidents.map((r) => [r.id, r]));
+    for (const a of parsed) {
+      if (!byResId.has(a.resident_id)) throw notFound(`Active resident ${a.resident_id} not found`);
+    }
+
+    const targetCaregiverIds = [...new Set(parsed.map((a) => a.caregiver_id))];
+    const [cgRows] = await conn.query(
+      'SELECT id, name, role, is_active FROM users WHERE id IN (?) FOR UPDATE',
+      [targetCaregiverIds]);
+    const cgById = new Map(cgRows.map((u) => [u.id, u]));
+    for (const cgId of targetCaregiverIds) {
+      const cg = cgById.get(cgId);
+      if (!cg || cg.role !== 'caregiver' || !cg.is_active) {
+        throw badRequest('Every caregiver_id must belong to an active caregiver');
+      }
+    }
+
+    // Compute final resident counts per caregiver after applying all moves simultaneously
+    const moveMap = new Map(parsed.map((a) => [a.resident_id, a.caregiver_id]));
+    const finalCounts = new Map();
+    for (const r of activeResidents) {
+      const nextCg = moveMap.has(r.id) ? moveMap.get(r.id) : r.caregiver_id;
+      if (nextCg) finalCounts.set(nextCg, (finalCounts.get(nextCg) || 0) + 1);
+    }
+    for (const cgId of targetCaregiverIds) {
+      if ((finalCounts.get(cgId) || 0) > MAX_RESIDENTS_PER_CAREGIVER) {
+        throw conflict('CAREGIVER_FULL', `${cgById.get(cgId).name} would exceed ${MAX_RESIDENTS_PER_CAREGIVER} residents`);
+      }
+    }
+
+    for (const a of parsed) {
+      await conn.query('UPDATE residents SET caregiver_id = ? WHERE id = ?', [a.caregiver_id, a.resident_id]);
+    }
+    const [rows] = await conn.query(
+      `${RESIDENT_SELECT} WHERE r.id IN (?) ORDER BY r.name`,
+      [parsed.map((a) => a.resident_id)]);
+    return rows.map(toResident);
+  });
+
+  res.json(updated);
+}));
+
 // PUT /api/residents/:id/caregiver  (manager)  body: { caregiver_id }
 router.put('/:id/caregiver', authenticate, requireRole('manager'), asyncHandler(async (req, res) => {
   const id = parseId(req.params.id, 'resident id');
@@ -257,7 +352,7 @@ router.get('/:id/health-report/pdf', authenticate, requireRole('doctor'), asyncH
   const resident = await loadResident(pool, id);
   if (!resident) throw notFound('Resident not found');
 
-  const [[takenDoses], [prescriptions], [reports]] = await Promise.all([
+  const [[takenDoses], [prescriptions], [reports], [vitals]] = await Promise.all([
     pool.query(
       `SELECT d.id, d.scheduled_at, d.given_at, d.note,
               m.name AS medicine_name, p.dosage, p.quantity_per_dose,
@@ -290,12 +385,22 @@ router.get('/:id/health-report/pdf', authenticate, requireRole('doctor'), asyncH
         ORDER BY h.report_date DESC, h.id DESC`,
       [id]
     ),
+    pool.query(
+      `SELECT v.id, v.recorded_at, v.systolic_bp, v.diastolic_bp, v.blood_sugar,
+              v.temperature_c, v.pulse_bpm, v.spo2_pct, v.notes, u.name AS recorded_by_name
+         FROM resident_vitals v
+         JOIN users u ON u.id = v.recorded_by
+        WHERE v.resident_id = ?
+        ORDER BY v.recorded_at DESC, v.id DESC
+        LIMIT 15`,
+      [id]
+    ),
   ]);
 
   const timesByPrescription = {};
   if (prescriptions.length) {
     const [schedules] = await pool.query(
-      'SELECT prescription_id, time_of_day FROM schedules WHERE prescription_id IN (?) ORDER BY time_of_day',
+      'SELECT prescription_id, time_of_day FROM schedules WHERE prescription_id IN (?) AND is_active = 1 ORDER BY time_of_day',
       [prescriptions.map((p) => p.id)]
     );
     for (const s of schedules) {
@@ -314,6 +419,7 @@ router.get('/:id/health-report/pdf', authenticate, requireRole('doctor'), asyncH
     takenDoses,
     prescriptions: prescriptionsWithTimes,
     reports,
+    vitals,
     generatedBy: req.user.name,
   });
 
