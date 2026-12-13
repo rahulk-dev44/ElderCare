@@ -5,16 +5,29 @@ import api, { errorMessage } from '../../api';
 import Avatar from '../../components/Avatar';
 import Loading from '../../components/Loading';
 import DoseCard from '../../components/DoseCard';
+import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../components/Toast';
 import { useLanguage } from '../../language';
-import { formatTime, medLabel, useAutoRefresh } from '../../utils';
+import { formatTime, medLabel, minutesUntil, parseDbDate, useAutoRefresh } from '../../utils';
 import '../people.css';
 
 const POLL_MS = 30000;
 const LABEL = { pending: 'Pending', given: 'Given', missed: 'Missed' };
 
+function canUndoDose(dose, userId) {
+  if (dose.status === 'given' && dose.given_at) {
+    const ageMs = Date.now() - parseDbDate(dose.given_at).getTime();
+    return ageMs >= 0 && ageMs <= 5 * 60 * 1000;
+  }
+  if (dose.status === 'missed' && dose.given_by === userId) {
+    return true;
+  }
+  return false;
+}
+
 export default function Today() {
   const { t } = useLanguage();
+  const { user } = useAuth();
   const toast = useToast();
   const [doses, setDoses] = useState(null);
   const [prns, setPrns] = useState([]);
@@ -22,6 +35,8 @@ export default function Today() {
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [groupBy, setGroupBy] = useState('time'); // 'time' | 'resident'
+  const [batchBusyId, setBatchBusyId] = useState(null);
+  const [undoBusyId, setUndoBusyId] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -68,13 +83,50 @@ export default function Today() {
     return [...map.values()].sort((a, b) => a.resident_name.localeCompare(b.resident_name));
   }, [shown]);
 
+  async function undoDose(dose) {
+    setUndoBusyId(dose.id);
+    try {
+      await api.post(`/doses/${dose.id}/undo`);
+      toast(t('Dose reverted to pending'));
+      load();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setUndoBusyId(null);
+    }
+  }
+
+  async function giveAllForResident(group) {
+    setBatchBusyId(group.resident_id);
+    try {
+      const res = await api.post(`/doses/resident/${group.resident_id}/give-all`);
+      const { given_count, skipped, low_stock_alerts } = res.data;
+      if (given_count > 0) {
+        toast(t('Given {count} dose(s) to {resident}', { count: given_count, resident: group.resident_name }));
+      }
+      if (skipped?.length) {
+        toast(t('{count} skipped: {reason}', { count: skipped.length, reason: skipped[0].reason }), 'warn');
+      }
+      for (const m of low_stock_alerts || []) {
+        toast(t('Low stock: only {stock} of {name} left', { stock: m.stock, name: m.name }), 'warn');
+      }
+      load();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setBatchBusyId(null);
+    }
+  }
+
   function renderDoseCard(d) {
     if (d.status === 'pending') return <DoseCard key={d.id} dose={d} onChanged={load} />;
+    const undoable = canUndoDose(d, user?.id);
     return (
       <article key={d.id} className="dose dose-done">
         <div className="dose-head">
           <span className="dose-time">{formatTime(d.scheduled_at)}</span>
           <span>
+            {d.covering_for_name && <span className="tag" style={{ margin: '0 0.35rem 0 0' }}>{t('Cover: {name}', { name: d.covering_for_name })}</span>}
             {d.is_prn ? <span className="tag" style={{ margin: '0 0.35rem 0 0' }}>{t('PRN')}</span> : null}
             <span className={`badge badge-${d.status}`}>{t(LABEL[d.status])}</span>
           </span>
@@ -86,6 +138,18 @@ export default function Today() {
         <p className="dose-med">{medLabel(d)}</p>
         {d.status === 'given' && <p className="muted small">{t('Given at {time}', { time: formatTime(d.given_at) })}</p>}
         {d.note && <p className="muted small">{t('Note: {note}', { note: d.note })}</p>}
+        {undoable && (
+          <div style={{ marginTop: '0.45rem' }}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-small"
+              disabled={undoBusyId === d.id}
+              onClick={() => undoDose(d)}
+            >
+              {undoBusyId === d.id ? t('Undoing…') : t('Undo')}
+            </button>
+          </div>
+        )}
       </article>
     );
   }
@@ -135,19 +199,37 @@ export default function Today() {
           {groupBy === 'time' ? (
             <div className="dose-list">{shown.map(renderDoseCard)}</div>
           ) : (
-            residentGroups.map((g) => (
-              <div key={g.resident_id} className="resident-group">
-                <Link to={`/caregiver/residents/${g.resident_id}`} className="resident-group-head">
-                  <Avatar user={{ name: g.resident_name, avatar_url: g.resident_avatar_url }} size={42} />
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <strong>{g.resident_name}</strong>
-                    {g.allergies && <span className="tag tag-bad" style={{ marginLeft: '0.5rem' }}>{t('Allergy: {allergies}', { allergies: g.allergies })}</span>}
+            residentGroups.map((g) => {
+              const dueCount = g.items.filter(
+                (d) => d.status === 'pending' && !d.is_expired && minutesUntil(d.scheduled_at) <= 30
+              ).length;
+              return (
+                <div key={g.resident_id} className="resident-group">
+                  <div className="resident-group-head" style={{ justifyContent: 'space-between' }}>
+                    <Link to={`/caregiver/residents/${g.resident_id}`} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flex: 1, minWidth: 0, textDecoration: 'none', color: 'inherit' }}>
+                      <Avatar user={{ name: g.resident_name, avatar_url: g.resident_avatar_url }} size={42} />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <strong>{g.resident_name}</strong>
+                        {g.allergies && <span className="tag tag-bad" style={{ marginLeft: '0.5rem' }}>{t('Allergy: {allergies}', { allergies: g.allergies })}</span>}
+                      </div>
+                    </Link>
+                    {dueCount > 1 && (
+                      <button
+                        type="button"
+                        className="btn btn-give btn-small"
+                        style={{ flex: 'none', padding: '0.35rem 0.7rem', minHeight: '36px', fontSize: '0.85rem' }}
+                        disabled={batchBusyId === g.resident_id}
+                        onClick={() => giveAllForResident(g)}
+                      >
+                        {batchBusyId === g.resident_id ? t('Saving…') : t('Give all due ({count})', { count: dueCount })}
+                      </button>
+                    )}
+                    <span className="tag">{g.items.length}</span>
                   </div>
-                  <span className="tag">{g.items.length}</span>
-                </Link>
-                <div className="dose-list">{g.items.map(renderDoseCard)}</div>
-              </div>
-            ))
+                  <div className="dose-list">{g.items.map(renderDoseCard)}</div>
+                </div>
+              );
+            })
           )}
 
           {shownPrns.length > 0 && (
@@ -194,7 +276,12 @@ function PrnCard({ prn, onGiven, toast }) {
   return (
     <article className="dose prn-card">
       <div className="dose-head">
-        <span className="tag">{t('As needed (PRN)')}</span>
+        <span>
+          <span className="tag">{t('As needed (PRN)')}</span>
+          {prn.covering_for_name && (
+            <span className="tag" style={{ marginLeft: '0.35rem' }}>{t('Cover: {name}', { name: prn.covering_for_name })}</span>
+          )}
+        </span>
         <span className="muted small">
           {prn.given_today} / {prn.max_daily_doses ?? '—'} {t('today')}
         </span>
@@ -208,6 +295,11 @@ function PrnCard({ prn, onGiven, toast }) {
         {prn.quantity_per_dose > 1 && ` (${prn.quantity_per_dose} units)`}
       </p>
       {prn.instructions && <p className="muted">{prn.instructions}</p>}
+      {prn.hold_rule && (
+        <div className="warn-box" style={{ marginTop: '0.4rem', padding: '0.45rem 0.65rem' }}>
+          <strong>{t('Safety check')}:</strong> {prn.hold_rule}
+        </div>
+      )}
       {prn.allergies && <p className="allergy">{t('Allergy: {allergies}', { allergies: prn.allergies })}</p>}
       {prn.is_expired && (
         <p className="allergy" role="alert">{t('Expired on {date} — do not give', { date: prn.expiry_date })}</p>
