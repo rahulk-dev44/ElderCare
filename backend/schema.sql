@@ -94,6 +94,7 @@ CREATE TABLE schedules (
   id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   prescription_id INT UNSIGNED NOT NULL,
   time_of_day     TIME NOT NULL,                     -- e.g. '08:00:00'
+  is_active       TINYINT(1) NOT NULL DEFAULT 1,
   CONSTRAINT fk_sched_presc FOREIGN KEY (prescription_id) REFERENCES prescriptions(id) ON DELETE CASCADE,
   UNIQUE KEY uq_sched (prescription_id, time_of_day)
 ) ENGINE=InnoDB;
@@ -160,6 +161,49 @@ CREATE TABLE health_reports (
   CONSTRAINT fk_hr_resident FOREIGN KEY (resident_id) REFERENCES residents(id),
   CONSTRAINT fk_hr_doctor   FOREIGN KEY (doctor_id)   REFERENCES users(id),
   INDEX idx_hr_resident (resident_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE resident_vitals (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  resident_id     INT UNSIGNED NOT NULL,
+  recorded_by     INT UNSIGNED NOT NULL,
+  recorded_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  systolic_bp     SMALLINT UNSIGNED NULL,
+  diastolic_bp    SMALLINT UNSIGNED NULL,
+  blood_sugar     SMALLINT UNSIGNED NULL,
+  temperature_c   DECIMAL(4,1) NULL,
+  pulse_bpm       SMALLINT UNSIGNED NULL,
+  spo2_pct        TINYINT UNSIGNED NULL,
+  notes           VARCHAR(500) NULL,
+  CONSTRAINT fk_vitals_res  FOREIGN KEY (resident_id) REFERENCES residents(id),
+  CONSTRAINT fk_vitals_user FOREIGN KEY (recorded_by) REFERENCES users(id),
+  INDEX idx_vitals_res_time (resident_id, recorded_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE stock_logs (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  medicine_id     INT UNSIGNED NOT NULL,
+  user_id         INT UNSIGNED NOT NULL,
+  change_amount   INT NOT NULL,
+  balance_after   INT UNSIGNED NOT NULL,
+  reason          ENUM('initial','restock','dose_given','adjustment') NOT NULL,
+  note            VARCHAR(255) NULL,
+  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sl_med  FOREIGN KEY (medicine_id) REFERENCES medicines(id),
+  CONSTRAINT fk_sl_user FOREIGN KEY (user_id)     REFERENCES users(id),
+  INDEX idx_sl_med_time (medicine_id, created_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE shift_notes (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  resident_id INT UNSIGNED NULL,
+  author_id   INT UNSIGNED NOT NULL,
+  shift       ENUM('morning','afternoon','night') NOT NULL DEFAULT 'morning',
+  note        TEXT NOT NULL,
+  created_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_sn_res    FOREIGN KEY (resident_id) REFERENCES residents(id),
+  CONSTRAINT fk_sn_author FOREIGN KEY (author_id)   REFERENCES users(id),
+  INDEX idx_sn_created (created_at)
 ) ENGINE=InnoDB;
 
 -- ---------------------------------------------------------------------
@@ -251,6 +295,15 @@ INSERT INTO dose_logs (schedule_id, scheduled_at, status, given_at, given_by, no
 INSERT INTO health_reports (resident_id, doctor_id, notes, report_date) VALUES
  (1, 2, 'Blood sugar stable on current Metformin dose. Review again in 4 weeks.', '2026-11-25'),
  (3, 2, 'Thyroid medicine continued. Advised calcium supplement after lunch.',     '2026-11-25');
+
+INSERT INTO resident_vitals (resident_id, recorded_by, recorded_at, systolic_bp, diastolic_bp, blood_sugar, temperature_c, pulse_bpm, spo2_pct, notes) VALUES
+ (1, 2, '2026-12-01 08:30:00', 128, 82, 118, 36.7, 74, 98, 'Routine morning check; feeling well.'),
+ (2, 3, '2026-12-01 09:15:00', 136, 86, 132, 36.8, 78, 97, 'After breakfast reading.'),
+ (3, 2, '2026-11-30 10:00:00', 122, 78, 104, 36.6, 70, 98, 'Stable on Levothyroxine.');
+
+INSERT INTO shift_notes (resident_id, author_id, shift, note) VALUES
+ (3, 3, 'morning', 'Savitri Bai preferred taking Calcium after lunch today; reminded evening shift.'),
+ (NULL, 1, 'morning', 'Aspirin 75 mg is running low; restock order placed for tomorrow morning.');
 
 -- ---------------------------------------------------------------------
 --  HANDY QUERIES (reference for the API code)
