@@ -28,7 +28,18 @@ export function AuthProvider({ children }) {
     setUser(null);
   }
 
-  return <AuthContext.Provider value={{ user, login, logout }}>{children}</AuthContext.Provider>;
+  // Merge a patch into the current user (e.g. after changing the avatar)
+  // and persist it so the change survives a refresh.
+  function updateUser(patch) {
+    setUser((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...patch };
+      try { sessionStorage.setItem('user', JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }
+
+  return <AuthContext.Provider value={{ user, login, logout, updateUser }}>{children}</AuthContext.Provider>;
 }
 
 // In any component:  const { user, login, logout } = useAuth();

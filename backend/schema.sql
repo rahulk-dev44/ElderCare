@@ -34,6 +34,7 @@ CREATE TABLE users (
   whatsapp_number VARCHAR(20) NULL,
   whatsapp_opt_in TINYINT(1) NOT NULL DEFAULT 0,
   whatsapp_opted_in_at DATETIME NULL,
+  avatar_url TEXT NULL, -- profile picture: /avatars/*.jpg preset, https URL, or data:image upload
   created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -138,11 +139,11 @@ CREATE TABLE health_reports (
 -- ---------------------------------------------------------------------
 
 -- Users (password for everyone: Password@123)
-INSERT INTO users (id, name, email, password_hash, role) VALUES
- (1, 'Anita Rao',      'manager@medcare.test',  '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'manager'),
- (2, 'Dr. Rahul Mehta','doctor@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'doctor'),
- (3, 'Priya Nair',     'priya@medcare.test',    '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver'),
- (4, 'Suresh Kumar',   'suresh@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver');
+INSERT INTO users (id, name, email, password_hash, role, avatar_url) VALUES
+ (1, 'Anita Rao',      'manager@medcare.test',  '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'manager',   '/avatars/avatar-1.jpg'),
+ (2, 'Dr. Rahul Mehta','doctor@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'doctor',    '/avatars/avatar-2.jpg'),
+ (3, 'Priya Nair',     'priya@medcare.test',    '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver', '/avatars/avatar-3.jpg'),
+ (4, 'Suresh Kumar',   'suresh@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver', '/avatars/avatar-4.jpg');
 
 -- Residents (1-5 -> Priya, 6-10 -> Suresh; exactly 5 each = the maximum)
 INSERT INTO residents (id, name, age, details, allergies, caregiver_id) VALUES

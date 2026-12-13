@@ -3,6 +3,7 @@ import api, { errorMessage } from '../../api';
 import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
 import { useLanguage } from '../../language';
+import Avatar from '../../components/Avatar';
 import '../people.css';
 
 // Manager: list of doctors and caregivers, add staff, deactivate / reactivate.
@@ -75,9 +76,12 @@ export default function Staff() {
       {shown.map((u) => (
         <article key={u.id} className="card" style={u.is_active ? undefined : { opacity: 0.7 }}>
           <div className="card-top">
-            <div>
-              <h3>{u.name}</h3>
-              <span className="muted small">{u.email}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', minWidth: 0 }}>
+              <Avatar user={u} size={42} />
+              <div>
+                <h3>{u.name}</h3>
+                <span className="muted small">{u.email}</span>
+              </div>
             </div>
             <div style={{ textAlign: 'right' }}>
               <span className="tag" style={{ textTransform: 'capitalize' }}>{u.role}</span>

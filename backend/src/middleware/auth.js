@@ -19,7 +19,8 @@ const authenticate = asyncHandler(async (req, res, next) => {
   }
 
   const [rows] = await pool.query(
-    'SELECT id, name, email, role FROM users WHERE id = ? AND is_active = 1',
+    `SELECT id, name, email, role, avatar_url, whatsapp_number, whatsapp_opt_in, created_at
+       FROM users WHERE id = ? AND is_active = 1`,
     [payload.id]
   );
   if (rows.length === 0) throw unauthorized();

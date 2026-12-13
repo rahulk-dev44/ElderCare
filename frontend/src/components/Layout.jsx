@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { LanguageSelect, useLanguage } from '../language';
+import ProfileMenu from './ProfileMenu';
 import { ThemeToggle } from '../theme';
 import { navByRole, roleHome } from '../nav';
 
@@ -20,10 +21,6 @@ const ICONS = {
   home: Home,
   prescribe: ClipboardPlus,
 };
-
-function initials(name) {
-  return (name || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
-}
 
 // Page frame, responsive:
 //   < 900px : top bar (brand + language/theme/logout controls) and a bottom
@@ -61,11 +58,7 @@ export default function Layout() {
           {links.map((l) => navLink(l, true))}
         </nav>
         <div className="sidebar-foot">
-          <span className="avatar" aria-hidden="true">{initials(user.name)}</span>
-          <span className="who">
-            <span className="who-name">{user.name}</span>
-            <span className="whoami">{roleLabel}</span>
-          </span>
+          <ProfileMenu variant="up" showLabel />
           <ThemeToggle />
           <button className="icon-btn" onClick={logout} aria-label={t('Log out')} title={t('Log out')}>
             <LogOut size={19} aria-hidden="true" />
@@ -86,9 +79,7 @@ export default function Layout() {
         <div className="topbar-controls">
           <LanguageSelect />
           <ThemeToggle className="icon-btn icon-btn-on-dark" />
-          <button className="icon-btn icon-btn-on-dark" onClick={logout} aria-label={t('Log out')} title={t('Log out')}>
-            <LogOut size={19} aria-hidden="true" />
-          </button>
+          <ProfileMenu variant="down" />
         </div>
       </header>
 

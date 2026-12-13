@@ -11,6 +11,7 @@ router.use(authenticate, requireRole('manager')); // every route in this file is
 
 const toUser = (row) => ({
   id: row.id, name: row.name, email: row.email, role: row.role, is_active: !!row.is_active,
+  avatar_url: row.avatar_url || null,
   ...(row.role === 'caregiver' ? {
     whatsapp_number: row.whatsapp_number || null,
     whatsapp_opt_in: !!row.whatsapp_opt_in,
@@ -26,7 +27,7 @@ router.get('/', asyncHandler(async (req, res) => {
     throw badRequest("role must be 'doctor' or 'caregiver'");
   }
   const [rows] = await pool.query(
-    `SELECT u.id, u.name, u.email, u.role, u.is_active,
+    `SELECT u.id, u.name, u.email, u.role, u.is_active, u.avatar_url,
             u.whatsapp_number, u.whatsapp_opt_in, u.whatsapp_opted_in_at,
             (SELECT COUNT(*) FROM residents r WHERE r.caregiver_id = u.id AND r.is_active = 1) AS resident_count
        FROM users u
@@ -68,7 +69,7 @@ router.post('/', asyncHandler(async (req, res) => {
     throw err;
   }
 
-  const [rows] = await pool.query('SELECT id, name, email, role, is_active, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [result.insertId]);
+  const [rows] = await pool.query('SELECT id, name, email, role, is_active, avatar_url, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [result.insertId]);
   res.status(201).json(toUser(rows[0]));
 }));
 
@@ -76,7 +77,7 @@ router.post('/', asyncHandler(async (req, res) => {
 router.patch('/:id', asyncHandler(async (req, res) => {
   const id = parseId(req.params.id, 'user id');
 
-  const [found] = await pool.query('SELECT id, name, email, role, is_active, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [id]);
+  const [found] = await pool.query('SELECT id, name, email, role, is_active, avatar_url, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [id]);
   if (!found.length) throw notFound('User not found');
   const user = found[0];
   if (!['doctor', 'caregiver'].includes(user.role)) throw forbidden('Manager accounts cannot be changed here');
@@ -126,7 +127,7 @@ router.patch('/:id', asyncHandler(async (req, res) => {
   if (!sets.length) throw badRequest('Nothing to update (send name and/or is_active)');
 
   await pool.query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
-  const [rows] = await pool.query('SELECT id, name, email, role, is_active, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [id]);
+  const [rows] = await pool.query('SELECT id, name, email, role, is_active, avatar_url, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [id]);
   res.json(toUser(rows[0]));
 }));
 
