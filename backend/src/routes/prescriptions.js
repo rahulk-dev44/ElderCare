@@ -4,6 +4,7 @@ const pool = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, forbidden, notFound, conflict, asyncHandler } = require('../utils/errors');
 const { isValidDate, parseId, optionalText } = require('../utils/validate');
+const { findAllergyMatches, findDrugInteractions } = require('../utils/drugSafety');
 const { createDailyDoses } = require('../jobs/doseScheduler');
 
 const router = express.Router();
@@ -11,7 +12,8 @@ const router = express.Router();
 const PRESC_SELECT = `
   SELECT p.id, p.resident_id, r.name AS resident_name, p.medicine_id, m.name AS medicine_name,
          p.doctor_id, u.name AS doctor_name, p.dosage, p.quantity_per_dose, p.instructions,
-         p.is_prn, p.max_daily_doses, p.start_date, p.end_date, p.is_active
+         p.is_prn, p.max_daily_doses, p.hold_rule, p.frequency_type, p.days_of_week, p.interval_days,
+         p.start_date, p.end_date, p.is_active
     FROM prescriptions p
     JOIN residents r ON r.id = p.resident_id
     JOIN medicines m ON m.id = p.medicine_id
@@ -32,6 +34,10 @@ async function withTimes(conn, rows) {
     doctor_id: r.doctor_id, doctor_name: r.doctor_name,
     dosage: r.dosage, quantity_per_dose: r.quantity_per_dose, instructions: r.instructions,
     is_prn: !!r.is_prn, max_daily_doses: r.max_daily_doses ?? null,
+    hold_rule: r.hold_rule ?? null,
+    frequency_type: r.frequency_type || 'daily',
+    days_of_week: r.days_of_week ? String(r.days_of_week).split(',').map(Number) : [],
+    interval_days: r.interval_days ?? null,
     start_date: r.start_date, end_date: r.end_date,
     times: byId[r.id] || [], is_active: !!r.is_active,
   }));
@@ -72,6 +78,64 @@ function parseTimes(value) {
   return [...value].sort();
 }
 
+function parseFrequency(b, isPrn) {
+  if (isPrn) return { frequency_type: 'daily', days_of_week: null, interval_days: null };
+  const fType = b.frequency_type || 'daily';
+  if (!['daily', 'days_of_week', 'interval'].includes(fType)) {
+    throw badRequest('frequency_type must be daily, days_of_week, or interval');
+  }
+  if (fType === 'days_of_week') {
+    if (!Array.isArray(b.days_of_week) || b.days_of_week.length === 0) {
+      throw badRequest('Select at least one day of the week');
+    }
+    const nums = [...new Set(b.days_of_week.map(Number))];
+    if (nums.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) {
+      throw badRequest('days_of_week values must be integers 0 (Sun) through 6 (Sat)');
+    }
+    nums.sort((a, b2) => a - b2);
+    return { frequency_type: 'days_of_week', days_of_week: nums.join(','), interval_days: null };
+  }
+  if (fType === 'interval') {
+    const iv = Number(b.interval_days);
+    if (!Number.isInteger(iv) || iv < 2 || iv > 30) {
+      throw badRequest('interval_days must be a whole number between 2 and 30');
+    }
+    return { frequency_type: 'interval', days_of_week: null, interval_days: iv };
+  }
+  return { frequency_type: 'daily', days_of_week: null, interval_days: null };
+}
+
+async function computeSafetyWarnings(conn, resident, medicine) {
+  const [activeRx] = await conn.query(
+    `SELECT m.name AS medicine_name
+       FROM prescriptions p
+       JOIN medicines m ON m.id = p.medicine_id
+      WHERE p.resident_id = ? AND p.is_active = 1`,
+    [resident.id]);
+  const allergyConflicts = findAllergyMatches(resident.allergies, medicine.name);
+  const drugInteractions = findDrugInteractions(medicine.name, activeRx.map((r) => r.medicine_name));
+  return { allergy_conflicts: allergyConflicts, drug_interactions: drugInteractions };
+}
+
+// GET /api/prescriptions/safety-check?resident_id=3&medicine_id=5   (doctor)
+router.get('/safety-check', authenticate, requireRole('doctor'), asyncHandler(async (req, res) => {
+  const residentId = parseId(req.query.resident_id, 'resident_id');
+  const medicineId = parseId(req.query.medicine_id, 'medicine_id');
+  const [resRows] = await pool.query('SELECT id, allergies FROM residents WHERE id = ?', [residentId]);
+  if (!resRows.length) throw notFound('Resident not found');
+  const [medRows] = await pool.query(
+    'SELECT id, name, expiry_date, (expiry_date IS NOT NULL AND expiry_date < CURDATE()) AS is_expired FROM medicines WHERE id = ?',
+    [medicineId]);
+  if (!medRows.length) throw notFound('Medicine not found');
+
+  const safety = await computeSafetyWarnings(pool, resRows[0], medRows[0]);
+  res.json({
+    ...safety,
+    is_expired: !!medRows[0].is_expired,
+    expiry_date: medRows[0].expiry_date,
+  });
+}));
+
 // GET /api/prescriptions?resident_id=3[&include_inactive=true]
 // manager, doctor: any resident.  caregiver: only their own residents.
 router.get('/', authenticate, asyncHandler(async (req, res) => {
@@ -109,10 +173,12 @@ router.post('/', authenticate, requireRole('doctor'), asyncHandler(async (req, r
     }
   }
   const instructions = optionalText(b.instructions, 255, 'instructions');
+  const holdRule = optionalText(b.hold_rule, 255, 'hold_rule');
   const isPrn = Boolean(b.is_prn);
   if (b.is_prn !== undefined && typeof b.is_prn !== 'boolean') {
     throw badRequest('is_prn must be true or false');
   }
+  const freq = parseFrequency(b, isPrn);
 
   let maxDailyDoses = null;
   if (isPrn) {
@@ -135,11 +201,11 @@ router.post('/', authenticate, requireRole('doctor'), asyncHandler(async (req, r
 
   const prescription = await withTransaction(async (conn) => {
     // Lock the resident row so two doctors cannot add the same medicine at the same moment
-    const [res1] = await conn.query('SELECT id, is_active FROM residents WHERE id = ? FOR UPDATE', [residentId]);
+    const [res1] = await conn.query('SELECT id, allergies, is_active FROM residents WHERE id = ? FOR UPDATE', [residentId]);
     if (!res1.length) throw notFound('Resident not found');
     if (!res1[0].is_active) throw badRequest('This resident is not active');
 
-    const [med] = await conn.query('SELECT id, is_active FROM medicines WHERE id = ?', [medicineId]);
+    const [med] = await conn.query('SELECT id, name, is_active FROM medicines WHERE id = ?', [medicineId]);
     if (!med.length) throw notFound('Medicine not found');
     if (!med[0].is_active) throw badRequest('This medicine is not active');
 
@@ -156,14 +222,29 @@ router.post('/', authenticate, requireRole('doctor'), asyncHandler(async (req, r
         'This resident already has an active prescription for this medicine in those dates');
     }
 
+    if (!b.override_warnings) {
+      const safety = await computeSafetyWarnings(conn, res1[0], med[0]);
+      if (safety.allergy_conflicts.length > 0 || safety.drug_interactions.length > 0) {
+        const parts = [];
+        if (safety.allergy_conflicts.length) parts.push(`Allergy conflict: ${safety.allergy_conflicts.join(', ')}`);
+        if (safety.drug_interactions.length) {
+          parts.push(`Interaction with ${safety.drug_interactions.map((i) => i.other_medicine).join(', ')}`);
+        }
+        throw conflict('SAFETY_WARNING', `${parts.join('. ')}. Confirm override to prescribe anyway.`);
+      }
+    }
+
     // doctor_id comes from the token, never from the request body
     const [result] = await conn.query(
       `INSERT INTO prescriptions
          (resident_id, medicine_id, doctor_id, dosage, quantity_per_dose, instructions,
-          is_prn, max_daily_doses, start_date, end_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          is_prn, max_daily_doses, hold_rule, frequency_type, days_of_week, interval_days,
+          start_date, end_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [residentId, medicineId, req.user.id, dosage, quantity, instructions,
-        isPrn ? 1 : 0, maxDailyDoses, b.start_date, endDate]);
+        isPrn ? 1 : 0, maxDailyDoses, holdRule,
+        freq.frequency_type, freq.days_of_week, freq.interval_days,
+        b.start_date, endDate]);
 
     if (!isPrn) {
       await conn.query('INSERT INTO schedules (prescription_id, time_of_day) VALUES ?',
@@ -210,6 +291,16 @@ router.patch('/:id', authenticate, requireRole('doctor'), asyncHandler(async (re
     if (b.instructions !== undefined) {
       sets.push('instructions = ?');
       vals.push(optionalText(b.instructions, 255, 'instructions'));
+    }
+    if (b.hold_rule !== undefined) {
+      sets.push('hold_rule = ?');
+      vals.push(optionalText(b.hold_rule, 255, 'hold_rule'));
+    }
+    if (b.frequency_type !== undefined) {
+      if (cur.is_prn) throw badRequest('PRN prescriptions do not have frequency schedules');
+      const freq = parseFrequency(b, false);
+      sets.push('frequency_type = ?', 'days_of_week = ?', 'interval_days = ?');
+      vals.push(freq.frequency_type, freq.days_of_week, freq.interval_days);
     }
     if (b.end_date !== undefined) {
       let endDate = null;
@@ -335,6 +426,18 @@ router.post('/:id/renew', authenticate, requireRole('doctor'), asyncHandler(asyn
     const instructions = b.instructions !== undefined
       ? optionalText(b.instructions, 255, 'instructions')
       : old.instructions;
+    const holdRule = b.hold_rule !== undefined
+      ? optionalText(b.hold_rule, 255, 'hold_rule')
+      : old.hold_rule;
+    const freq = old.is_prn
+      ? { frequency_type: 'daily', days_of_week: null, interval_days: null }
+      : (b.frequency_type !== undefined
+        ? parseFrequency(b, false)
+        : {
+            frequency_type: old.frequency_type || 'daily',
+            days_of_week: old.days_of_week?.length ? old.days_of_week.join(',') : null,
+            interval_days: old.interval_days ?? null,
+          });
     const times = old.is_prn ? [] : (b.times !== undefined ? parseTimes(b.times) : old.times);
     const maxDailyDoses = old.is_prn
       ? (b.max_daily_doses !== undefined ? Number(b.max_daily_doses) : (old.max_daily_doses ?? 3))
@@ -343,10 +446,13 @@ router.post('/:id/renew', authenticate, requireRole('doctor'), asyncHandler(asyn
     const [result] = await conn.query(
       `INSERT INTO prescriptions
          (resident_id, medicine_id, doctor_id, dosage, quantity_per_dose, instructions,
-          is_prn, max_daily_doses, start_date, end_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          is_prn, max_daily_doses, hold_rule, frequency_type, days_of_week, interval_days,
+          start_date, end_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [old.resident_id, old.medicine_id, req.user.id, old.dosage || '', quantity, instructions,
-        old.is_prn ? 1 : 0, maxDailyDoses, startDate, endDate]);
+        old.is_prn ? 1 : 0, maxDailyDoses, holdRule,
+        freq.frequency_type, freq.days_of_week, freq.interval_days,
+        startDate, endDate]);
 
     if (!old.is_prn) {
       await conn.query('INSERT INTO schedules (prescription_id, time_of_day) VALUES ?',
