@@ -11,7 +11,9 @@ const router = express.Router();
 const DOSE_SELECT = `
   SELECT d.id, d.scheduled_at, d.status, d.given_at, d.given_by, d.note,
          r.id AS resident_id, r.name AS resident_name, r.allergies, r.avatar_url AS resident_avatar_url,
-         m.name AS medicine_name, p.dosage, p.quantity_per_dose, p.instructions, p.is_prn
+         m.name AS medicine_name, m.expiry_date,
+         (m.expiry_date IS NOT NULL AND m.expiry_date < CURDATE()) AS is_expired,
+         p.dosage, p.quantity_per_dose, p.instructions, p.is_prn
     FROM dose_logs d
     LEFT JOIN schedules s ON s.id = d.schedule_id
     JOIN prescriptions p  ON p.id = COALESCE(s.prescription_id, d.prescription_id)
@@ -53,7 +55,7 @@ router.get('/due', authenticate, requireRole('caregiver'), asyncHandler(async (r
         AND d.status = 'pending'
         AND d.scheduled_at <= DATE_ADD(NOW(), INTERVAL 15 MINUTE)
       ORDER BY d.scheduled_at, r.name`, [req.user.id]);
-  res.json(rows);
+  res.json(rows.map((r) => ({ ...r, is_expired: !!r.is_expired })));
 }));
 
 // GET /api/doses/today  (caregiver)
@@ -64,7 +66,7 @@ router.get('/today', authenticate, requireRole('caregiver'), asyncHandler(async 
         AND d.scheduled_at >= CURDATE()
         AND d.scheduled_at <  DATE_ADD(CURDATE(), INTERVAL 1 DAY)
       ORDER BY d.scheduled_at, r.name`, [req.user.id]);
-  res.json(rows);
+  res.json(rows.map((r) => ({ ...r, is_expired: !!r.is_expired })));
 }));
 
 // GET /api/doses/prn  (caregiver)
@@ -73,6 +75,7 @@ router.get('/prn', authenticate, requireRole('caregiver'), asyncHandler(async (r
   const [rows] = await pool.query(
     `SELECT p.id AS prescription_id, p.resident_id, r.name AS resident_name, r.allergies,
             r.avatar_url AS resident_avatar_url, p.medicine_id, m.name AS medicine_name, m.unit, m.stock,
+            m.expiry_date, (m.expiry_date IS NOT NULL AND m.expiry_date < CURDATE()) AS is_expired,
             p.dosage, p.quantity_per_dose, p.instructions, p.max_daily_doses,
             (SELECT COUNT(*) FROM dose_logs d
               WHERE d.prescription_id = p.id AND d.status = 'given'
@@ -89,7 +92,7 @@ router.get('/prn', authenticate, requireRole('caregiver'), asyncHandler(async (r
         AND (p.end_date IS NULL OR p.end_date >= CURDATE())
       ORDER BY r.name, m.name`,
     [req.user.id]);
-  res.json(rows.map((r) => ({ ...r, given_today: Number(r.given_today) })));
+  res.json(rows.map((r) => ({ ...r, given_today: Number(r.given_today), is_expired: !!r.is_expired })));
 }));
 
 // POST /api/doses/prn/:prescriptionId/give  (caregiver)
@@ -132,8 +135,12 @@ router.post('/prn/:prescriptionId/give', authenticate, requireRole('caregiver'),
     }
 
     const [meds] = await conn.query(
-      'SELECT id, name, stock, low_stock_limit FROM medicines WHERE id = ? FOR UPDATE', [p.medicine_id]);
+      'SELECT id, name, stock, low_stock_limit, expiry_date, (expiry_date IS NOT NULL AND expiry_date < CURDATE()) AS is_expired FROM medicines WHERE id = ? FOR UPDATE',
+      [p.medicine_id]);
     const med = meds[0];
+    if (med.is_expired) {
+      throw conflict('MEDICINE_EXPIRED', `${med.name} expired on ${med.expiry_date}. Do not administer; ask the manager to replace stock.`);
+    }
     if (med.stock < p.quantity_per_dose) {
       throw conflict('STOCK_EMPTY', `Not enough ${med.name} in stock`);
     }
@@ -142,12 +149,15 @@ router.post('/prn/:prescriptionId/give', authenticate, requireRole('caregiver'),
       `INSERT INTO dose_logs (schedule_id, prescription_id, scheduled_at, status, given_at, given_by, note)
        VALUES (NULL, ?, NOW(), 'given', NOW(), ?, ?)`,
       [prescriptionId, req.user.id, note]);
-    await conn.query('UPDATE medicines SET stock = stock - ? WHERE id = ?', [p.quantity_per_dose, med.id]);
+    const newStock = med.stock - p.quantity_per_dose;
+    await conn.query('UPDATE medicines SET stock = ? WHERE id = ?', [newStock, med.id]);
+    await conn.query(
+      "INSERT INTO stock_logs (medicine_id, user_id, change_amount, balance_after, reason, note) VALUES (?, ?, ?, ?, 'dose_given', 'PRN dose given')",
+      [med.id, req.user.id, -p.quantity_per_dose, newStock]);
 
     const [dose] = await conn.query(`${DOSE_SELECT} WHERE d.id = ?`, [inserted.insertId]);
     await conn.commit();
 
-    const newStock = med.stock - p.quantity_per_dose;
     res.status(201).json({
       dose: dose[0],
       medicine: { id: med.id, name: med.name, stock: newStock, is_low_stock: newStock <= med.low_stock_limit },
@@ -170,8 +180,12 @@ router.put('/:id/give', authenticate, requireRole('caregiver'), asyncHandler(asy
     const info = await lockOwnedPendingDose(conn, doseId, req.user.id);
 
     const [meds] = await conn.query(
-      'SELECT id, name, stock, low_stock_limit FROM medicines WHERE id = ? FOR UPDATE', [info.medicine_id]);
+      'SELECT id, name, stock, low_stock_limit, expiry_date, (expiry_date IS NOT NULL AND expiry_date < CURDATE()) AS is_expired FROM medicines WHERE id = ? FOR UPDATE',
+      [info.medicine_id]);
     const med = meds[0];
+    if (med.is_expired) {
+      throw conflict('MEDICINE_EXPIRED', `${med.name} expired on ${med.expiry_date}. Do not administer; ask the manager to replace stock.`);
+    }
     if (med.stock < info.quantity_per_dose) {
       throw conflict('STOCK_EMPTY', `Not enough ${med.name} in stock`);
     }
@@ -179,13 +193,16 @@ router.put('/:id/give', authenticate, requireRole('caregiver'), asyncHandler(asy
     await conn.query(
       "UPDATE dose_logs SET status = 'given', given_at = NOW(), given_by = ? WHERE id = ?",
       [req.user.id, doseId]);
-    await conn.query('UPDATE medicines SET stock = stock - ? WHERE id = ?',
-      [info.quantity_per_dose, med.id]);
+    const newStock = med.stock - info.quantity_per_dose;
+    await conn.query('UPDATE medicines SET stock = ? WHERE id = ?',
+      [newStock, med.id]);
+    await conn.query(
+      "INSERT INTO stock_logs (medicine_id, user_id, change_amount, balance_after, reason) VALUES (?, ?, ?, ?, 'dose_given')",
+      [med.id, req.user.id, -info.quantity_per_dose, newStock]);
 
     const [dose] = await conn.query(`${DOSE_SELECT} WHERE d.id = ?`, [doseId]);
     await conn.commit();
 
-    const newStock = med.stock - info.quantity_per_dose;
     res.json({
       dose: dose[0],
       medicine: { id: med.id, name: med.name, stock: newStock, is_low_stock: newStock <= med.low_stock_limit },

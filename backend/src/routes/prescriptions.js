@@ -22,7 +22,7 @@ async function withTimes(conn, rows) {
   const byId = {};
   if (rows.length) {
     const [schedules] = await conn.query(
-      'SELECT prescription_id, time_of_day FROM schedules WHERE prescription_id IN (?) ORDER BY time_of_day',
+      'SELECT prescription_id, time_of_day FROM schedules WHERE prescription_id IN (?) AND is_active = 1 ORDER BY time_of_day',
       [rows.map((r) => r.id)]);
     for (const s of schedules) (byId[s.prescription_id] ||= []).push(String(s.time_of_day).slice(0, 5));
   }
@@ -176,6 +176,188 @@ router.post('/', authenticate, requireRole('doctor'), asyncHandler(async (req, r
     return loadPrescription(conn, result.insertId);
   });
   res.status(201).json(prescription);
+}));
+
+// PATCH /api/prescriptions/:id   (doctor)  edit an active prescription
+router.patch('/:id', authenticate, requireRole('doctor'), asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'prescription id');
+  const b = req.body || {};
+
+  const prescription = await withTransaction(async (conn) => {
+    const [curRows] = await conn.query(
+      'SELECT id, resident_id, medicine_id, start_date, is_prn, is_active FROM prescriptions WHERE id = ? FOR UPDATE',
+      [id]);
+    if (!curRows.length) throw notFound('Prescription not found');
+    const cur = curRows[0];
+    if (!cur.is_active) throw conflict('CONFLICT', 'Stopped prescriptions cannot be edited; renew instead');
+
+    const sets = [];
+    const vals = [];
+
+    if (b.dosage !== undefined) {
+      sets.push('dosage = ?');
+      vals.push(optionalText(b.dosage, 50, 'dosage') ?? '');
+    }
+    if (b.quantity_per_dose !== undefined) {
+      const qty = Number(b.quantity_per_dose);
+      if (b.quantity_per_dose === null || b.quantity_per_dose === '' || typeof b.quantity_per_dose === 'boolean'
+          || !Number.isInteger(qty) || qty < 1 || qty > 20) {
+        throw badRequest('quantity_per_dose must be a whole number from 1 to 20');
+      }
+      sets.push('quantity_per_dose = ?');
+      vals.push(qty);
+    }
+    if (b.instructions !== undefined) {
+      sets.push('instructions = ?');
+      vals.push(optionalText(b.instructions, 255, 'instructions'));
+    }
+    if (b.end_date !== undefined) {
+      let endDate = null;
+      if (b.end_date !== null && b.end_date !== '') {
+        if (!isValidDate(b.end_date)) throw badRequest('end_date must be a real date (YYYY-MM-DD)');
+        if (b.end_date < cur.start_date) throw badRequest('end_date must not be before start_date');
+        endDate = b.end_date;
+      }
+      const [dup] = await conn.query(
+        `SELECT id FROM prescriptions
+          WHERE resident_id = ? AND medicine_id = ? AND is_active = 1 AND id <> ?
+            AND start_date <= COALESCE(?, '9999-12-31')
+            AND COALESCE(end_date, '9999-12-31') >= ?
+          LIMIT 1`,
+        [cur.resident_id, cur.medicine_id, id, endDate, cur.start_date]);
+      if (dup.length) {
+        throw conflict('DUPLICATE_PRESCRIPTION',
+          'This resident already has another active prescription for this medicine in those dates');
+      }
+      sets.push('end_date = ?');
+      vals.push(endDate);
+    }
+    if (b.max_daily_doses !== undefined) {
+      if (!cur.is_prn) throw badRequest('max_daily_doses only applies to PRN prescriptions');
+      const maxDoses = Number(b.max_daily_doses);
+      if (b.max_daily_doses === null || b.max_daily_doses === '' || typeof b.max_daily_doses === 'boolean'
+          || !Number.isInteger(maxDoses) || maxDoses < 1 || maxDoses > 12) {
+        throw badRequest('max_daily_doses must be a whole number from 1 to 12');
+      }
+      sets.push('max_daily_doses = ?');
+      vals.push(maxDoses);
+    }
+
+    let nextTimes = null;
+    if (b.times !== undefined) {
+      if (cur.is_prn) throw badRequest('PRN prescriptions do not have fixed schedule times');
+      nextTimes = parseTimes(b.times);
+    }
+
+    if (!sets.length && nextTimes === null) throw badRequest('Nothing to update');
+
+    if (sets.length) {
+      await conn.query(`UPDATE prescriptions SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
+    }
+
+    if (nextTimes !== null) {
+      const nextTimeSet = new Set(nextTimes.map((t) => `${t}:00`));
+      const [existing] = await conn.query(
+        'SELECT id, time_of_day, is_active FROM schedules WHERE prescription_id = ?', [id]);
+      const existingByTime = new Map(existing.map((s) => [String(s.time_of_day).slice(0, 8), s]));
+
+      for (const s of existing) {
+        const key = String(s.time_of_day).slice(0, 8);
+        if (!nextTimeSet.has(key) && s.is_active) {
+          await conn.query("DELETE FROM dose_logs WHERE schedule_id = ? AND status = 'pending'", [s.id]);
+          const [[hist]] = await conn.query('SELECT COUNT(*) AS n FROM dose_logs WHERE schedule_id = ?', [s.id]);
+          if (Number(hist.n) === 0) {
+            await conn.query('DELETE FROM schedules WHERE id = ?', [s.id]);
+          } else {
+            await conn.query('UPDATE schedules SET is_active = 0 WHERE id = ?', [s.id]);
+          }
+        }
+      }
+
+      for (const tFull of nextTimeSet) {
+        const prev = existingByTime.get(tFull);
+        if (prev) {
+          if (!prev.is_active) await conn.query('UPDATE schedules SET is_active = 1 WHERE id = ?', [prev.id]);
+        } else {
+          await conn.query('INSERT INTO schedules (prescription_id, time_of_day, is_active) VALUES (?, ?, 1)', [id, tFull]);
+        }
+      }
+
+      await createDailyDoses({ onlyUpcoming: true, prescriptionId: id, conn });
+    }
+
+    return loadPrescription(conn, id);
+  });
+  res.json(prescription);
+}));
+
+// POST /api/prescriptions/:id/renew   (doctor)  create a new active prescription from an old one
+router.post('/:id/renew', authenticate, requireRole('doctor'), asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'prescription id');
+  const b = req.body || {};
+
+  const renewed = await withTransaction(async (conn) => {
+    const old = await loadPrescription(conn, id);
+    if (!old) throw notFound('Prescription not found');
+
+    const [resRows] = await conn.query('SELECT id, is_active FROM residents WHERE id = ? FOR UPDATE', [old.resident_id]);
+    if (!resRows.length || !resRows[0].is_active) throw badRequest('This resident is not active');
+    const [medRows] = await conn.query('SELECT id, is_active FROM medicines WHERE id = ?', [old.medicine_id]);
+    if (!medRows.length || !medRows[0].is_active) throw badRequest('This medicine is no longer active');
+
+    const [[{ today }]] = await conn.query('SELECT CURDATE() AS today');
+    const startDate = b.start_date !== undefined ? b.start_date : today;
+    if (!isValidDate(startDate)) throw badRequest('start_date must be a real date (YYYY-MM-DD)');
+
+    let endDate = null;
+    if (b.end_date !== undefined && b.end_date !== null && b.end_date !== '') {
+      if (!isValidDate(b.end_date)) throw badRequest('end_date must be a real date (YYYY-MM-DD)');
+      if (b.end_date < startDate) throw badRequest('end_date must not be before start_date');
+      endDate = b.end_date;
+    }
+
+    const [dup] = await conn.query(
+      `SELECT id FROM prescriptions
+        WHERE resident_id = ? AND medicine_id = ? AND is_active = 1
+          AND start_date <= COALESCE(?, '9999-12-31')
+          AND COALESCE(end_date, '9999-12-31') >= ?
+        LIMIT 1`,
+      [old.resident_id, old.medicine_id, endDate, startDate]);
+    if (dup.length) {
+      throw conflict('DUPLICATE_PRESCRIPTION',
+        'This resident already has an active prescription for this medicine in those dates');
+    }
+
+    const quantity = b.quantity_per_dose !== undefined ? Number(b.quantity_per_dose) : old.quantity_per_dose;
+    if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+      throw badRequest('quantity_per_dose must be a whole number from 1 to 20');
+    }
+    const instructions = b.instructions !== undefined
+      ? optionalText(b.instructions, 255, 'instructions')
+      : old.instructions;
+    const times = old.is_prn ? [] : (b.times !== undefined ? parseTimes(b.times) : old.times);
+    const maxDailyDoses = old.is_prn
+      ? (b.max_daily_doses !== undefined ? Number(b.max_daily_doses) : (old.max_daily_doses ?? 3))
+      : null;
+
+    const [result] = await conn.query(
+      `INSERT INTO prescriptions
+         (resident_id, medicine_id, doctor_id, dosage, quantity_per_dose, instructions,
+          is_prn, max_daily_doses, start_date, end_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [old.resident_id, old.medicine_id, req.user.id, old.dosage || '', quantity, instructions,
+        old.is_prn ? 1 : 0, maxDailyDoses, startDate, endDate]);
+
+    if (!old.is_prn) {
+      await conn.query('INSERT INTO schedules (prescription_id, time_of_day) VALUES ?',
+        [times.map((t) => [result.insertId, `${t}:00`])]);
+      await createDailyDoses({ onlyUpcoming: true, prescriptionId: result.insertId, conn });
+    }
+
+    return loadPrescription(conn, result.insertId);
+  });
+
+  res.status(201).json(renewed);
 }));
 
 // PATCH /api/prescriptions/:id/stop   (doctor)
