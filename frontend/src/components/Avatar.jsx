@@ -1,3 +1,25 @@
+// Resize an uploaded image to a small square JPEG data URL (256px) so it
+// stays light enough to store as users.avatar_url. Used by the profile
+// popup and the manager's edit-staff popup.
+export function fileToAvatarDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.width, img.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that image')); };
+    img.src = url;
+  });
+}
+
 // Stock preset photos (frontend/public/avatars/). The first four are also
 // the seeded defaults for the existing users (backend migration 002).
 export const STOCK_AVATARS = [1, 2, 3, 4, 5, 6].map((n) => `/avatars/avatar-${n}.jpg`);

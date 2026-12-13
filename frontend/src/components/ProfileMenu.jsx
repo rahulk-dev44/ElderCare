@@ -3,30 +3,9 @@ import { Camera, LogOut, X } from 'lucide-react';
 import api, { errorMessage } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { useLanguage } from '../language';
-import Avatar, { STOCK_AVATARS } from './Avatar';
+import Avatar, { STOCK_AVATARS, fileToAvatarDataUrl } from './Avatar';
 import { useToast } from './Toast';
 const LOCALES = { en: 'en-IN', hi: 'hi-IN', kn: 'kn-IN' };
-
-// Resize an uploaded image to a small square JPEG data URL (256px) so it
-// stays light enough to store as users.avatar_url.
-function fileToAvatarDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      const side = Math.min(img.width, img.height);
-      const canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 256;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 256, 256);
-      URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL('image/jpeg', 0.85));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that image')); };
-    img.src = url;
-  });
-}
 
 // Clickable profile picture with a details popup: who you are signed in as,
 // your contact/WhatsApp details, and photo controls (stock preset, upload

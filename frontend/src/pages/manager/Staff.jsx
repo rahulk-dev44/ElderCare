@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Camera } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, Pencil, X } from 'lucide-react';
 import api, { errorMessage } from '../../api';
 import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
 import { useLanguage } from '../../language';
-import Avatar, { STOCK_AVATARS } from '../../components/Avatar';
+import Avatar, { STOCK_AVATARS, fileToAvatarDataUrl } from '../../components/Avatar';
 import '../people.css';
 
 // Manager: list of doctors and caregivers, add staff, deactivate / reactivate.
@@ -15,8 +15,7 @@ export default function Staff() {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
   const [adding, setAdding] = useState(false);
-  const [editingWhatsApp, setEditingWhatsApp] = useState(null);
-  const [editingPhoto, setEditingPhoto] = useState(null);
+  const [editingUser, setEditingUser] = useState(null); // staff member open in the edit popup
 
   const load = useCallback(async () => {
     try {
@@ -39,28 +38,6 @@ export default function Staff() {
       load();
     } catch (err) {
       toast(errorMessage(err), 'error'); // e.g. "Reassign their residents first"
-    }
-  }
-
-  async function savePhoto(user, avatar_url) {
-    try {
-      await api.patch(`/users/${user.id}`, { avatar_url });
-      toast(t('Photo updated'));
-      setEditingPhoto(null);
-      load();
-    } catch (err) {
-      toast(errorMessage(err), 'error');
-    }
-  }
-
-  async function saveWhatsApp(user, number, optIn) {
-    try {
-      await api.patch(`/users/${user.id}`, { whatsapp_number: number, whatsapp_opt_in: optIn });
-      toast(`WhatsApp settings updated for ${user.name}`);
-      setEditingWhatsApp(null);
-      load();
-    } catch (err) {
-      toast(errorMessage(err), 'error');
     }
   }
 
@@ -101,36 +78,19 @@ export default function Staff() {
               {!u.is_active && <span className="tag tag-muted">Inactive</span>}
             </div>
           </div>
-          <div className="whatsapp-summary">
-            <span><strong>{t('Photo:')}</strong></span>
-            {editingPhoto === u.id ? (
-              <span className="staff-presets">
-                {STOCK_AVATARS.map((src) => (
-                  <button key={src} type="button" className={`preset-btn${u.avatar_url === src ? ' preset-selected' : ''}`} onClick={() => savePhoto(u, src)} aria-label={t('Stock photos')} aria-pressed={u.avatar_url === src}>
-                    <img src={src} alt="" width={36} height={36} />
-                  </button>
-                ))}
-                <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingPhoto(null)}>{t('Cancel')}</button>
-              </span>
-            ) : (
-              <button type="button" className="btn btn-outline btn-small btn-refresh" onClick={() => setEditingPhoto(u.id)}><Camera size={16} aria-hidden="true" /> {t('Change photo')}</button>
-            )}
-          </div>
           {u.role === 'caregiver' && (
             <>
               <p className="kv"><span>Residents:</span> {u.resident_count} of 5</p>
-              {editingWhatsApp?.id === u.id ? (
-                <WhatsAppEditor user={u} onCancel={() => setEditingWhatsApp(null)} onSave={saveWhatsApp} />
-              ) : (
-                <div className="whatsapp-summary">
-                  <span><strong>WhatsApp:</strong> {u.whatsapp_number || 'Not configured'}</span>
-                  <span className={`tag ${u.whatsapp_opt_in ? 'tag-good' : 'tag-muted'}`}>{u.whatsapp_opt_in ? 'Alerts on' : 'Alerts off'}</span>
-                  <button className="btn btn-outline btn-small" onClick={() => setEditingWhatsApp(u)}>Configure</button>
-                </div>
-              )}
+              <div className="whatsapp-summary">
+                <span><strong>WhatsApp:</strong> {u.whatsapp_number || 'Not configured'}</span>
+                <span className={`tag ${u.whatsapp_opt_in ? 'tag-good' : 'tag-muted'}`}>{t(u.whatsapp_opt_in ? 'Alerts on' : 'Alerts off')}</span>
+              </div>
             </>
           )}
           <div className="row-actions">
+            <button type="button" className="btn btn-small btn-outline btn-refresh" onClick={() => setEditingUser(u)}>
+              <Pencil size={16} aria-hidden="true" /> {t('Edit')}
+            </button>
             <button className={`btn btn-small ${u.is_active ? 'btn-danger' : 'btn-outline'}`} onClick={() => toggleActive(u)}>
               {u.is_active ? 'Deactivate' : 'Reactivate'}
             </button>
@@ -138,33 +98,137 @@ export default function Staff() {
         </article>
       ))}
       </div>
+
+      {editingUser && (
+        <EditStaffPopup
+          target={editingUser}
+          onClose={() => setEditingUser(null)}
+          onSaved={() => { setEditingUser(null); load(); }}
+        />
+      )}
     </section>
   );
 }
 
-function WhatsAppEditor({ user, onCancel, onSave }) {
-  const [number, setNumber] = useState(user.whatsapp_number || '');
-  const [optIn, setOptIn] = useState(!!user.whatsapp_opt_in);
+// Edit-staff popup: name, profile photo (stock preset or upload) and,
+// for caregivers, WhatsApp alerts — all saved in one PATCH /users/:id.
+function EditStaffPopup({ target, onClose, onSaved }) {
+  const { t } = useLanguage();
+  const toast = useToast();
+  const [name, setName] = useState(target.name);
+  const [avatarUrl, setAvatarUrl] = useState(target.avatar_url || null);
+  const [waNumber, setWaNumber] = useState(target.whatsapp_number || '');
+  const [waOptIn, setWaOptIn] = useState(!!target.whatsapp_opt_in);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const fileRef = useRef(null);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  async function onUpload(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      setAvatarUrl(await fileToAvatarDataUrl(file));
+    } catch {
+      toast('Could not read that image', 'error');
+    }
+  }
 
   async function submit(e) {
     e.preventDefault();
+    setError('');
     setBusy(true);
-    await onSave(user, number.trim(), optIn);
-    setBusy(false);
+    try {
+      await api.patch(`/users/${target.id}`, {
+        name: name.trim(),
+        avatar_url: avatarUrl,
+        ...(target.role === 'caregiver' ? { whatsapp_number: waNumber.trim(), whatsapp_opt_in: waOptIn } : {}),
+      });
+      toast(t('Staff details saved'));
+      onSaved();
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
   }
 
   return (
-    <form className="whatsapp-editor" onSubmit={submit}>
-      <label htmlFor={`wa-${user.id}`}>WhatsApp number</label>
-      <input id={`wa-${user.id}`} value={number} onChange={(e) => setNumber(e.target.value)} placeholder="+919876543210" />
-      <label className="checkbox-label"><input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} /> Send medication alerts</label>
-      <p className="hint">Use international format. The caregiver must agree to receive alerts.</p>
-      <div className="row-actions">
-        <button className="btn btn-primary btn-small" disabled={busy}>{busy ? 'Saving...' : 'Save WhatsApp'}</button>
-        <button className="btn btn-ghost btn-small" type="button" onClick={onCancel} disabled={busy}>Cancel</button>
+    <div
+      className="modal-overlay"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="modal-card" role="dialog" aria-modal="true" aria-label={t('Edit staff member')}>
+        <form onSubmit={submit}>
+          <div className="modal-head">
+            <Avatar user={{ ...target, avatar_url: avatarUrl }} size={52} />
+            <div>
+              <h3>{t('Edit staff member')}</h3>
+              <p className="muted small" style={{ margin: 0 }}>{target.email} · {target.role}</p>
+            </div>
+            <button type="button" className="icon-btn profile-close" onClick={onClose} aria-label={t('Cancel')}>
+              <X size={17} aria-hidden="true" />
+            </button>
+          </div>
+
+          <label htmlFor={`edit-name-${target.id}`}>{t('Full name')}</label>
+          <input id={`edit-name-${target.id}`} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+
+          <p className="section-title profile-section">{t('Change photo')}</p>
+          <div className="edit-photo-row">
+            <Avatar user={{ ...target, avatar_url: avatarUrl }} size={64} />
+            <div className="profile-presets edit-presets">
+              {STOCK_AVATARS.map((src) => (
+                <button
+                  key={src}
+                  type="button"
+                  className={`preset-btn${avatarUrl === src ? ' preset-selected' : ''}`}
+                  onClick={() => setAvatarUrl(src)}
+                  aria-label={t('Stock photos')}
+                  aria-pressed={avatarUrl === src}
+                >
+                  <img src={src} alt="" width={48} height={48} />
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="profile-actions">
+            <button type="button" className="btn btn-outline btn-small" onClick={() => fileRef.current?.click()}>
+              <Camera size={16} aria-hidden="true" /> {t('Upload your photo')}
+            </button>
+            {avatarUrl && (
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => setAvatarUrl(null)}>
+                {t('Remove photo')}
+              </button>
+            )}
+          </div>
+          <input ref={fileRef} type="file" accept="image/*" hidden onChange={onUpload} />
+
+          {target.role === 'caregiver' && (
+            <>
+              <label htmlFor={`wa-${target.id}`}>{t('WhatsApp number')}</label>
+              <input id={`wa-${target.id}`} value={waNumber} onChange={(e) => setWaNumber(e.target.value)} placeholder="+919876543210" />
+              <label className="checkbox-label">
+                <input type="checkbox" checked={waOptIn} onChange={(e) => setWaOptIn(e.target.checked)} /> {t('Send medication alerts')}
+              </label>
+              <p className="hint">{t('Use international format. The caregiver must agree to receive alerts.')}</p>
+            </>
+          )}
+
+          {error && <div className="error-box" role="alert">{error}</div>}
+
+          <div className="row-actions">
+            <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? t('Saving…') : t('Save changes')}</button>
+            <button className="btn btn-ghost" type="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          </div>
+        </form>
       </div>
-    </form>
+    </div>
   );
 }
 
