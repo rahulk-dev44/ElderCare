@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
 import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
+import { useLanguage } from '../../language';
 import '../people.css';
 import '../medicine.css';
 
@@ -24,6 +25,7 @@ function expiryState(m) {
 
 // Manager: medicine inventory. List, search, filter, add, edit, restock, deactivate.
 export default function Inventory() {
+  const { t } = useLanguage();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const filter = normalizeFilter(searchParams.get('filter'));
@@ -69,7 +71,7 @@ export default function Inventory() {
   return (
     <section>
       <div className="page-head">
-        <h2>Medicines</h2>
+        <h2>{t('Medicines')}</h2>
         {!adding && <button className="btn btn-primary btn-small" onClick={() => setAdding(true)}>+ Add</button>}
       </div>
 
@@ -88,8 +90,8 @@ export default function Inventory() {
         </div>
       )}
 
-      <input className="search" type="search" placeholder="Search medicines" value={search}
-             onChange={(e) => setSearch(e.target.value)} aria-label="Search medicines" />
+      <input className="search" type="search" placeholder={t('Search medicines')} value={search}
+             onChange={(e) => setSearch(e.target.value)} aria-label={t('Search medicines')} />
 
       <div className="filters">
         {[['all', 'All'], ['low', 'Low stock'], ['expiring', 'Expiring'], ['inactive', 'Inactive']].map(([value, label]) => (
@@ -207,6 +209,7 @@ function MedicineCard({ med, onChanged }) {
 // Add form (no `initial`) and edit form (with `initial`). Stock is only set when adding;
 // afterwards it changes through Restock and when caregivers give doses.
 function MedicineForm({ initial, onSubmit, onCancel, submitLabel }) {
+  const { t } = useLanguage();
   const [name, setName] = useState(initial?.name ?? '');
   const [unit, setUnit] = useState(initial?.unit ?? 'tablet');
   const [stock, setStock] = useState('');
@@ -231,7 +234,7 @@ function MedicineForm({ initial, onSubmit, onCancel, submitLabel }) {
 
   return (
     <form className="form-card" onSubmit={handleSubmit}>
-      <h3>{initial ? 'Edit medicine' : 'Add medicine'}</h3>
+      <h3>{t(initial ? 'Edit medicine' : 'Add medicine')}</h3>
 
       <label htmlFor="mf-name">Name and strength</label>
       <input id="mf-name" value={name} maxLength={120} placeholder="e.g. Paracetamol 500 mg"

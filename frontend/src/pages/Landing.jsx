@@ -2,11 +2,15 @@ import {
   CalendarCheck, Check, ClipboardPlus, MessageCircle, Pill, TriangleAlert,
 } from 'lucide-react';
 import LoginForm from '../components/LoginForm';
+import { LanguageSelect, useLanguage } from '../language';
+import { ThemeToggle } from '../theme';
 import './landing.css';
 
 // Public homepage for MedCare: what the system does, and sign-in for staff.
 // Shown at / and /login while signed out (see App.jsx). Once signed in,
 // users are redirected to their role home and never see this page.
+// All user-visible text goes through t() (src/language.jsx): English keys
+// with Hindi/Kannada translations, falling back to English when untranslated.
 //
 // Photography: Unsplash (free to use) — files live in frontend/public/images/.
 
@@ -58,6 +62,7 @@ const CHECKLIST = [
 ];
 
 export default function Landing() {
+  const { t } = useLanguage();
   return (
     <div className="landing">
       {/* ---------- header ---------- */}
@@ -66,48 +71,48 @@ export default function Landing() {
           <span className="brand-icon" aria-hidden="true"><Pill size={20} /></span>
           MedCare
         </a>
-        <nav className="landing-nav" aria-label="Page">
-          <a href="#features">Features</a>
-          <a href="#how">How it works</a>
-          <a className="btn btn-primary btn-small landing-signin" href="#login">Sign in</a>
+        <nav className="landing-nav" aria-label={t('Main menu')}>
+          <a href="#features">{t('Features')}</a>
+          <a href="#how">{t('How it works')}</a>
+          <LanguageSelect />
+          <ThemeToggle />
+          <a className="btn btn-primary btn-small landing-signin" href="#login">{t('Sign in')}</a>
         </nav>
       </header>
 
       {/* ---------- hero + sign-in ---------- */}
       <section className="hero" id="top">
         <div className="hero-text">
-          <p className="eyebrow">Medicine management for old-age homes</p>
-          <h1>Every dose on time.<br />Every resident cared for.</h1>
+          <p className="eyebrow">{t('Medicine management for old-age homes')}</p>
+          <h1>{t('Every dose on time.')}<br />{t('Every resident cared for.')}</h1>
           <p className="hero-sub">
-            MedCare organises the daily medicine round — schedules, caregiver
-            reminders on WhatsApp, stock levels and missed-dose tracking —
-            so nothing depends on memory or paper registers.
+            {t('MedCare organises the daily medicine round — schedules, caregiver reminders on WhatsApp, stock levels and missed-dose tracking — so nothing depends on memory or paper registers.')}
           </p>
           <ul className="hero-checklist">
             {CHECKLIST.map((item) => (
-              <li key={item}><Check size={18} aria-hidden="true" /> {item}</li>
+              <li key={item}><Check size={18} aria-hidden="true" /> {t(item)}</li>
             ))}
           </ul>
           <div className="hero-ctas">
-            <a className="btn btn-primary hero-cta" href="#login">Sign in to MedCare</a>
-            <a className="btn btn-outline hero-cta" href="#features">See how it helps</a>
+            <a className="btn btn-primary hero-cta" href="#login">{t('Sign in to MedCare')}</a>
+            <a className="btn btn-outline hero-cta" href="#features">{t('See how it helps')}</a>
           </div>
         </div>
 
         <div className="hero-card" id="login">
           <div className="hero-card-media">
-            <img src="/images/hero-care.jpg" alt="A nurse caring for an elderly resident" fetchPriority="high" />
+            <img src="/images/hero-care.jpg" alt={t('A nurse caring for an elderly resident')} fetchPriority="high" />
             <div className="float-chip float-chip-wa" aria-hidden="true">
               <span className="float-icon float-icon-wa"><MessageCircle size={18} /></span>
               <span>
-                <strong>WhatsApp reminder sent</strong>
-                <small>To caregiver · just now</small>
+                <strong>{t('WhatsApp reminder sent')}</strong>
+                <small>{t('To caregiver · just now')}</small>
               </span>
             </div>
             <div className="float-chip float-chip-dose" aria-hidden="true">
               <span className="float-icon float-icon-dose"><Check size={18} /></span>
               <span>
-                <strong>8:00 AM dose given</strong>
+                <strong>{t('8:00 AM dose given')}</strong>
                 <small>Paracetamol · Room 101</small>
               </span>
             </div>
@@ -120,14 +125,14 @@ export default function Landing() {
 
       {/* ---------- features ---------- */}
       <section className="landing-section" id="features">
-        <p className="eyebrow">Why MedCare</p>
-        <h2>Built for the daily medicine round</h2>
+        <p className="eyebrow">{t('Why MedCare')}</p>
+        <h2>{t('Built for the daily medicine round')}</h2>
         <div className="feature-grid">
           {FEATURES.map((f) => (
             <article className="feature-card" key={f.title}>
               <span className="feature-icon" aria-hidden="true"><f.icon size={24} /></span>
-              <h3>{f.title}</h3>
-              <p>{f.text}</p>
+              <h3>{t(f.title)}</h3>
+              <p>{t(f.text)}</p>
             </article>
           ))}
         </div>
@@ -136,18 +141,18 @@ export default function Landing() {
       {/* ---------- how it works ---------- */}
       <section className="landing-section landing-split" id="how">
         <div className="split-media">
-          <img src="/images/doctor-review.jpg" alt="A doctor reviewing medication with an elderly resident" loading="lazy" />
+          <img src="/images/doctor-review.jpg" alt={t('A doctor reviewing medication with an elderly resident')} loading="lazy" />
         </div>
         <div>
-          <p className="eyebrow">How it works</p>
-          <h2>One round, three roles, no gaps</h2>
+          <p className="eyebrow">{t('How it works')}</p>
+          <h2>{t('One round, three roles, no gaps')}</h2>
           <ol className="steps">
             {STEPS.map((s, i) => (
               <li key={s.title}>
                 <span className="step-num" aria-hidden="true">{i + 1}</span>
                 <div>
-                  <h3>{s.title}</h3>
-                  <p>{s.text}</p>
+                  <h3>{t(s.title)}</h3>
+                  <p>{t(s.text)}</p>
                 </div>
               </li>
             ))}
@@ -158,17 +163,14 @@ export default function Landing() {
       {/* ---------- care promise ---------- */}
       <section className="landing-section landing-split landing-split-reverse">
         <div>
-          <p className="eyebrow">Less paperwork, more care</p>
-          <h2>Time saved at the desk is time spent with residents</h2>
+          <p className="eyebrow">{t('Less paperwork, more care')}</p>
+          <h2>{t('Time saved at the desk is time spent with residents')}</h2>
           <p className="split-text">
-            Registers, memory and end-of-day reconciliation are where doses get
-            missed. MedCare keeps one shared, always-current record of the
-            round — who was given what, when, and what still needs attention —
-            so staff can spend their time on care, not paperwork.
+            {t('Registers, memory and end-of-day reconciliation are where doses get missed. MedCare keeps one shared, always-current record of the round — who was given what, when, and what still needs attention — so staff can spend their time on care, not paperwork.')}
           </p>
         </div>
         <div className="split-media">
-          <img src="/images/care-hands.jpg" alt="Hands clasped together in comfort and care" loading="lazy" />
+          <img src="/images/care-hands.jpg" alt={t('Hands clasped together in comfort and care')} loading="lazy" />
         </div>
       </section>
 
@@ -178,7 +180,7 @@ export default function Landing() {
           <span className="brand-icon brand-icon-sm" aria-hidden="true"><Pill size={16} /></span>
           MedCare
         </span>
-        <p>Medicine management for old-age homes. <span className="muted">© 2026 MedCare · Photography via Unsplash</span></p>
+        <p>{t('Medicine management for old-age homes.')} <span className="muted">{t('© 2026 MedCare · Photography via Unsplash')}</span></p>
       </footer>
     </div>
   );

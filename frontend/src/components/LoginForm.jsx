@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { useLanguage } from '../language';
 import { errorMessage } from '../api';
 import { roleHome } from '../nav';
 
@@ -16,6 +17,7 @@ const DEMO = [
 // On success the user is sent to their role's home page.
 export default function LoginForm() {
   const { login } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -37,26 +39,26 @@ export default function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit} className="login-form">
-      <h2>Sign in to MedCare</h2>
-      <p className="muted">For managers, doctors and caregivers of the home.</p>
+      <h2>{t('Sign in to MedCare')}</h2>
+      <p className="muted">{t('For managers, doctors and caregivers of the home.')}</p>
 
-      <label htmlFor="email">Email</label>
+      <label htmlFor="email">{t('Email')}</label>
       <input id="email" type="email" autoComplete="username" value={email}
              onChange={(e) => setEmail(e.target.value)} required placeholder="you@medcare.test" />
 
-      <label htmlFor="password">Password</label>
+      <label htmlFor="password">{t('Password')}</label>
       <input id="password" type="password" autoComplete="current-password" value={password}
-             onChange={(e) => setPassword(e.target.value)} required placeholder="Your password" />
+             onChange={(e) => setPassword(e.target.value)} required placeholder={t('Your password')} />
 
       {error && <div className="error-box" role="alert">{error}</div>}
 
       <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
-        {busy ? 'Signing in…' : 'Sign in'}
+        {t(busy ? 'Signing in…' : 'Sign in')}
       </button>
 
       {import.meta.env.DEV && (
         <div className="demo">
-          <p className="muted small">Dev shortcuts (password: Password@123)</p>
+          <p className="muted small">{t('Dev shortcuts (password: Password@123)')}</p>
           {DEMO.map((d) => (
             <button key={d.email} type="button" className="chip"
                     onClick={() => { setEmail(d.email); setPassword('Password@123'); }}>

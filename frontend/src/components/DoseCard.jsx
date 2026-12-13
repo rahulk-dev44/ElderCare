@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import api, { errorCode, errorMessage } from '../api';
 import { useToast } from './Toast';
+import { useLanguage } from '../language';
 import { formatTime, medLabel, minutesLate, minutesUntil } from '../utils';
 
+// English keys — translated at render time via t().
 const REASONS = ['Resident refused', 'Resident asleep', 'Resident unwell', 'Medicine unavailable', 'Other'];
 
 // One pending dose with big Given / Not given buttons.
 // onChanged() tells the parent page to reload its list after any action.
 export default function DoseCard({ dose, onChanged }) {
   const toast = useToast();
+  const { t } = useLanguage();
   const [busy, setBusy] = useState(false);
   const [askReason, setAskReason] = useState(false);
   const [reason, setReason] = useState(REASONS[0]);
@@ -21,9 +24,9 @@ export default function DoseCard({ dose, onChanged }) {
     setBusy(true);
     try {
       const res = await api.put(`/doses/${dose.id}/give`);
-      toast(`Given: ${dose.medicine_name} to ${dose.resident_name}`);
+      toast(t('Given: {medicine} to {resident}', { medicine: dose.medicine_name, resident: dose.resident_name }));
       const med = res.data.medicine;
-      if (med.is_low_stock) toast(`Low stock: only ${med.stock} of ${med.name} left`, 'warn');
+      if (med.is_low_stock) toast(t('Low stock: only {stock} of {name} left', { stock: med.stock, name: med.name }), 'warn');
     } catch (err) {
       // e.g. STOCK_EMPTY or ALREADY_LOGGED: show the server's message
       toast(errorMessage(err), errorCode(err) === 'ALREADY_LOGGED' ? 'warn' : 'error');
@@ -36,13 +39,13 @@ export default function DoseCard({ dose, onChanged }) {
   async function notGiven() {
     const note = reason === 'Other' ? extra.trim() : extra.trim() ? `${reason}: ${extra.trim()}` : reason;
     if (!note) {
-      toast('Please type a reason', 'error');
+      toast(t('Please type a reason'), 'error');
       return;
     }
     setBusy(true);
     try {
       await api.put(`/doses/${dose.id}/not-given`, { note });
-      toast(`Recorded as not given: ${dose.resident_name}`, 'warn');
+      toast(t('Recorded as not given: {resident}', { resident: dose.resident_name }), 'warn');
     } catch (err) {
       toast(errorMessage(err), 'error');
     } finally {
@@ -56,10 +59,10 @@ export default function DoseCard({ dose, onChanged }) {
     <article className={`dose ${late > 0 ? 'dose-late' : ''}`}>
       <div className="dose-head">
         <span className="dose-time">{formatTime(dose.scheduled_at)}</span>
-        {late > 0 ? <span className="badge badge-late">{late} min late</span>
-                  : until <= 0 ? <span className="badge badge-soon">Due now</span>
-                  : until <= 60 ? <span className="badge badge-soon">Due in {until} min</span>
-                  : <span className="badge badge-scheduled">Scheduled</span>}
+        {late > 0 ? <span className="badge badge-late">{t('{minutes} min late', { minutes: late })}</span>
+                  : until <= 0 ? <span className="badge badge-soon">{t('Due now')}</span>
+                  : until <= 60 ? <span className="badge badge-soon">{t('Due in {minutes} min', { minutes: until })}</span>
+                  : <span className="badge badge-scheduled">{t('Scheduled')}</span>}
       </div>
 
       <h3 className="dose-resident">{dose.resident_name}</h3>
@@ -68,24 +71,24 @@ export default function DoseCard({ dose, onChanged }) {
         {dose.quantity_per_dose > 1 && ` (${dose.quantity_per_dose} units)`}
       </p>
       {dose.instructions && <p className="muted">{dose.instructions}</p>}
-      {dose.allergies && <p className="allergy">Allergy: {dose.allergies}</p>}
+      {dose.allergies && <p className="allergy">{t('Allergy: {allergies}', { allergies: dose.allergies })}</p>}
 
       {!askReason ? (
         <div className="dose-actions">
-          <button className="btn btn-give" onClick={give} disabled={busy}>Given</button>
-          <button className="btn btn-skip" onClick={() => setAskReason(true)} disabled={busy}>Not given</button>
+          <button className="btn btn-give" onClick={give} disabled={busy}>{t('Given')}</button>
+          <button className="btn btn-skip" onClick={() => setAskReason(true)} disabled={busy}>{t('Not given')}</button>
         </div>
       ) : (
         <div className="reason-box">
-          <label htmlFor={`reason-${dose.id}`}>Why was it not given?</label>
+          <label htmlFor={`reason-${dose.id}`}>{t('Why was it not given?')}</label>
           <select id={`reason-${dose.id}`} value={reason} onChange={(e) => setReason(e.target.value)}>
-            {REASONS.map((r) => <option key={r}>{r}</option>)}
+            {REASONS.map((r) => <option key={r} value={r}>{t(r)}</option>)}
           </select>
           <input type="text" maxLength={200} value={extra} onChange={(e) => setExtra(e.target.value)}
-                 placeholder={reason === 'Other' ? 'Type the reason' : 'Extra note (optional)'} />
+                 placeholder={reason === 'Other' ? t('Type the reason') : t('Extra note (optional)')} />
           <div className="dose-actions">
-            <button className="btn btn-skip" onClick={notGiven} disabled={busy}>Confirm not given</button>
-            <button className="btn btn-ghost" onClick={() => setAskReason(false)} disabled={busy}>Cancel</button>
+            <button className="btn btn-skip" onClick={notGiven} disabled={busy}>{t('Confirm not given')}</button>
+            <button className="btn btn-ghost" onClick={() => setAskReason(false)} disabled={busy}>{t('Cancel')}</button>
           </div>
         </div>
       )}

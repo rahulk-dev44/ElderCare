@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
+import { useLanguage } from '../../language';
 import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { formatTime, medLabel } from '../../utils';
@@ -23,6 +24,7 @@ const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
 // Missed-dose log for the manager and the doctor (GET /api/doses/missed).
 export default function MissedDoses() {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const residentsPath = user.role === 'manager' ? '/manager/residents' : '/doctor/residents';
 
@@ -82,7 +84,7 @@ export default function MissedDoses() {
   return (
     <section>
       <div className="page-head">
-        <h2>Missed doses</h2>
+        <h2>{t('Missed doses')}</h2>
         <button className="btn btn-outline btn-small" onClick={downloadCsv} disabled={!rows || rows.length === 0}>Download CSV</button>
       </div>
 

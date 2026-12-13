@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
+import { useLanguage } from '../../language';
 import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { formatTime, medLabel, parseDbDate } from '../../utils';
@@ -26,6 +27,7 @@ const minutesLate = (d) => (d.given_at ? Math.round((parseDbDate(d.given_at) - p
 // Every dose of one resident: how many were given or missed, and a day-by-day timeline.
 // Used under /manager/residents/:id/history and /doctor/residents/:id/history.
 export default function DoseHistory() {
+  const { t } = useLanguage();
   const { id } = useParams();
   const { user } = useAuth();
   const base = user.role === 'manager' ? '/manager/residents' : '/doctor/residents';
@@ -110,7 +112,7 @@ export default function DoseHistory() {
     <section>
       <Link className="back" to={`${base}/${id}`}>&larr; {resident ? resident.name : 'Resident'}</Link>
       <div className="page-head">
-        <h2>Dose history</h2>
+        <h2>{t('Dose history')}</h2>
         <button className="btn btn-outline btn-small" onClick={downloadCsv} disabled={shown.length === 0}>Download CSV</button>
       </div>
       {resident && <p className="muted" style={{ marginTop: 0 }}>{resident.name}, age {resident.age}</p>}
@@ -151,7 +153,7 @@ export default function DoseHistory() {
 
           {byMedicine.length > 0 && (
             <div className="card">
-              <h3>By medicine</h3>
+              <h3>{t('By medicine')}</h3>
               <table className="med-table">
                 <thead><tr><th>Medicine</th><th>Given</th><th>Missed</th></tr></thead>
                 <tbody>

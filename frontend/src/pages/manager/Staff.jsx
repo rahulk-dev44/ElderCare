@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import api, { errorMessage } from '../../api';
 import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
+import { useLanguage } from '../../language';
 import '../people.css';
 
 // Manager: list of doctors and caregivers, add staff, deactivate / reactivate.
 export default function Staff() {
+  const { t } = useLanguage();
   const toast = useToast();
   const [staff, setStaff] = useState(null);
   const [error, setError] = useState('');
@@ -53,21 +55,21 @@ export default function Staff() {
   return (
     <section>
       <div className="page-head">
-        <h2>Staff</h2>
-        {!adding && <button className="btn btn-primary btn-small" onClick={() => setAdding(true)}>+ Add</button>}
+        <h2>{t('Staff')}</h2>
+        {!adding && <button className="btn btn-primary btn-small" onClick={() => setAdding(true)}>+ {t('Add')}</button>}
       </div>
 
       {adding && <AddStaffForm onDone={() => { setAdding(false); load(); }} onCancel={() => setAdding(false)} />}
 
       <div className="filters">
         {[['all', 'All'], ['doctor', 'Doctors'], ['caregiver', 'Caregivers']].map(([value, label]) => (
-          <button key={value} className={`chip ${filter === value ? 'chip-on' : ''}`} onClick={() => setFilter(value)}>{label}</button>
+          <button key={value} className={`chip ${filter === value ? 'chip-on' : ''}`} onClick={() => setFilter(value)}>{t(label)}</button>
         ))}
       </div>
 
       {error && <div className="error-box" role="alert">{error}</div>}
       {staff === null && !error && <Loading />}
-      {staff && shown.length === 0 && <div className="empty"><p className="muted">No staff to show.</p></div>}
+      {staff && shown.length === 0 && <div className="empty"><p className="muted">{t('No staff to show.')}</p></div>}
 
       <div className="card-list">
       {shown.map((u) => (
