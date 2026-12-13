@@ -129,7 +129,7 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px 
 /* theme + language controls (Layout top bar / sidebar, landing header) */
 .topbar-controls { display: flex; align-items: center; gap: 0.5rem; flex: none; }
 @media (max-width: 420px) { .topbar .whoami { display: none; } }
-.language-select { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
+.language-select { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
 .language-select select { width: auto; min-height: 42px; padding: 0.3rem 0.5rem; background: var(--surface); }
 .topbar .language-select { color: #fff; }
 .topbar .language-select select { min-height: 42px; background: rgba(255, 255, 255, 0.15); border-color: transparent; color: #fff; }
