@@ -15,6 +15,22 @@ const PRESETS = [
   { label: 'Three times a day', times: ['08:00', '14:00', '20:00'] },
 ];
 
+const HOLD_PRESETS = [
+  'Hold if systolic BP < 100',
+  'Hold if blood sugar < 70 mg/dL',
+  'Hold if pulse < 55 bpm',
+];
+
+const WEEKDAYS = [
+  { idx: 0, label: 'Sun' },
+  { idx: 1, label: 'Mon' },
+  { idx: 2, label: 'Tue' },
+  { idx: 3, label: 'Wed' },
+  { idx: 4, label: 'Thu' },
+  { idx: 5, label: 'Fri' },
+  { idx: 6, label: 'Sat' },
+];
+
 // Step 2: the prescription form for one resident (doctor only).
 export default function Prescribe() {
   const { t } = useLanguage();
@@ -30,11 +46,16 @@ export default function Prescribe() {
   const [medicineId, setMedicineId] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [instructions, setInstructions] = useState('');
+  const [holdRule, setHoldRule] = useState('');
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState('');
   const [isPrn, setIsPrn] = useState(false);
   const [maxDailyDoses, setMaxDailyDoses] = useState(3);
+  const [frequencyType, setFrequencyType] = useState('daily');
+  const [daysOfWeek, setDaysOfWeek] = useState([1, 3, 5]);
+  const [intervalDays, setIntervalDays] = useState(2);
   const [times, setTimes] = useState(['08:00']);
+  const [safety, setSafety] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -44,19 +65,44 @@ export default function Prescribe() {
       .catch((err) => setLoadError(errorMessage(err)));
   }, [residentId]);
 
+  useEffect(() => {
+    if (!medicineId) { setSafety(null); return; }
+    let cancelled = false;
+    api.get('/prescriptions/safety-check', { params: { resident_id: residentId, medicine_id: medicineId } })
+      .then((res) => { if (!cancelled) setSafety(res.data); })
+      .catch(() => { if (!cancelled) setSafety(null); });
+    return () => { cancelled = true; };
+  }, [residentId, medicineId]);
+
   const medicine = medicines.find((m) => String(m.id) === medicineId);
-  const matches = allergyMatches(resident?.allergies, medicine?.name);
+  const localMatches = allergyMatches(resident?.allergies, medicine?.name);
+  const allergyList = safety?.allergy_conflicts?.length ? safety.allergy_conflicts : localMatches;
+  const interactions = safety?.drug_interactions || [];
   const alreadyOn = resident?.prescriptions.find((p) => String(p.medicine_id) === medicineId);
   const isExpired = Boolean(medicine?.expiry_date && medicine.expiry_date < today);
 
-  const setTimeAt = (i, value) => setTimes(times.map((t, idx) => (idx === i ? value : t)));
+  const setTimeAt = (i, value) => setTimes(times.map((tm, idx) => (idx === i ? value : tm)));
+  const toggleDay = (dayIdx) => {
+    setDaysOfWeek((prev) =>
+      prev.includes(dayIdx) ? prev.filter((d) => d !== dayIdx) : [...prev, dayIdx].sort((a, b) => a - b));
+  };
 
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
-    if (!isPrn && times.some((t) => !t)) return setError('Please fill in every time, or remove the empty one');
+    if (!isPrn && times.some((tm) => !tm)) return setError('Please fill in every time, or remove the empty one');
     if (!isPrn && new Set(times).size !== times.length) return setError('The same time is listed twice');
-    if (matches.length > 0 && !window.confirm(`Possible allergy conflict (${matches.join(', ')}) for ${resident.name}. Prescribe anyway?`)) {
+    if (!isPrn && frequencyType === 'days_of_week' && daysOfWeek.length === 0) {
+      return setError('Select at least one day of the week');
+    }
+
+    const hasSafetyWarnings = allergyList.length > 0 || interactions.length > 0;
+    if (allergyList.length > 0 && !window.confirm(`Possible allergy conflict (${allergyList.join(', ')}) for ${resident.name}. Prescribe anyway?`)) {
+      return;
+    }
+    if (interactions.length > 0 && !window.confirm(
+      `Drug interaction warning with ${interactions.map((i) => i.other_medicine).join(', ')}. Prescribe anyway?`
+    )) {
       return;
     }
     if (isExpired && !window.confirm(`${medicine.name} expired on ${medicine.expiry_date}. Prescribe anyway?`)) {
@@ -70,15 +116,24 @@ export default function Prescribe() {
         medicine_id: Number(medicineId),
         quantity_per_dose: Number(quantity),
         instructions: instructions.trim() || null,
+        hold_rule: holdRule.trim() || null,
         is_prn: isPrn,
-        ...(isPrn ? { max_daily_doses: Number(maxDailyDoses) } : { times }),
+        override_warnings: hasSafetyWarnings,
+        ...(isPrn
+          ? { max_daily_doses: Number(maxDailyDoses) }
+          : {
+              times,
+              frequency_type: frequencyType,
+              ...(frequencyType === 'days_of_week' ? { days_of_week: daysOfWeek } : {}),
+              ...(frequencyType === 'interval' ? { interval_days: Number(intervalDays) } : {}),
+            }),
         start_date: startDate,
         end_date: endDate || null,
       });
       toast(`Prescription saved for ${resident.name}`);
       navigate(`/doctor/residents/${residentId}`);
     } catch (err) {
-      setError(errorMessage(err)); // e.g. DUPLICATE_PRESCRIPTION
+      setError(errorMessage(err)); // e.g. DUPLICATE_PRESCRIPTION or SAFETY_WARNING
       setBusy(false);
     }
   }
@@ -124,11 +179,16 @@ export default function Prescribe() {
           ))}
         </select>
 
-        {matches.length > 0 && (
+        {allergyList.length > 0 && (
           <div className="allergy-box" role="alert">
-            Possible allergy match ({matches.join(', ')}). Please check before prescribing.
+            Possible allergy match ({allergyList.join(', ')}). Please check before prescribing.
           </div>
         )}
+        {interactions.map((inter, idx) => (
+          <div key={idx} className={inter.severity === 'high' ? 'allergy-box' : 'warn-box'} role="alert">
+            <strong>Interaction ({inter.severity.toUpperCase()}) with {inter.other_medicine}:</strong> {inter.reason}
+          </div>
+        ))}
         {alreadyOn && <div className="warn-box">{resident.name} already has an active prescription for this medicine.</div>}
         {isExpired && <div className="allergy-box" role="alert">This medicine expired on {medicine.expiry_date}. Doses cannot be given until replaced.</div>}
         {medicine && medicine.stock === 0 && <div className="warn-box">This medicine is out of stock. Doses cannot be given until it is restocked.</div>}
@@ -142,6 +202,16 @@ export default function Prescribe() {
         <label htmlFor="pf-ins">Instructions (optional)</label>
         <input id="pf-ins" value={instructions} maxLength={255} placeholder="e.g. After food"
                onChange={(e) => setInstructions(e.target.value)} />
+
+        <label htmlFor="pf-hold">{t('Hold / safety rule (optional)')}</label>
+        <input id="pf-hold" value={holdRule} maxLength={255}
+               placeholder={t('e.g. Hold if systolic BP < 100 or pulse < 55')}
+               onChange={(e) => setHoldRule(e.target.value)} />
+        <div className="presets">
+          {HOLD_PRESETS.map((rule) => (
+            <button key={rule} type="button" className="chip" onClick={() => setHoldRule(rule)}>{rule}</button>
+          ))}
+        </div>
 
         <div className="two-col">
           <div>
@@ -174,15 +244,50 @@ export default function Prescribe() {
           </>
         ) : (
           <>
+            <label>{t('Frequency')}</label>
+            <div className="filters">
+              {[
+                ['daily', 'Every day'],
+                ['days_of_week', 'Specific days'],
+                ['interval', 'Every N days'],
+              ].map(([val, lbl]) => (
+                <button key={val} type="button"
+                        className={`chip ${frequencyType === val ? 'chip-on' : ''}`}
+                        onClick={() => setFrequencyType(val)}>
+                  {t(lbl)}
+                </button>
+              ))}
+            </div>
+
+            {frequencyType === 'days_of_week' && (
+              <div className="filters" aria-label="Days of week">
+                {WEEKDAYS.map((d) => (
+                  <button key={d.idx} type="button"
+                          className={`chip ${daysOfWeek.includes(d.idx) ? 'chip-on' : ''}`}
+                          onClick={() => toggleDay(d.idx)}>
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {frequencyType === 'interval' && (
+              <div style={{ marginBottom: '0.5rem' }}>
+                <label htmlFor="pf-iv">{t('Repeat every (days)')}</label>
+                <input id="pf-iv" type="number" min={2} max={30} value={intervalDays}
+                       onChange={(e) => setIntervalDays(e.target.value)} required />
+              </div>
+            )}
+
             <label>Times each day</label>
             <div className="presets">
               {PRESETS.map((p) => (
                 <button key={p.label} type="button" className="chip" onClick={() => setTimes(p.times)}>{p.label}</button>
               ))}
             </div>
-            {times.map((t, i) => (
+            {times.map((tm, i) => (
               <div key={i} className="time-row">
-                <input type="time" value={t} onChange={(e) => setTimeAt(i, e.target.value)} aria-label={`Time ${i + 1}`} required />
+                <input type="time" value={tm} onChange={(e) => setTimeAt(i, e.target.value)} aria-label={`Time ${i + 1}`} required />
                 {times.length > 1 && (
                   <button type="button" className="btn btn-ghost btn-small" onClick={() => setTimes(times.filter((_, idx) => idx !== i))}>Remove</button>
                 )}

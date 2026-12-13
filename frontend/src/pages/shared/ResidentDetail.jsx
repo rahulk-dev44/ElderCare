@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FileDown, Phone } from 'lucide-react';
+import { FileDown, Phone, Share2, ShieldAlert } from 'lucide-react';
 import api, { errorMessage } from '../../api';
 import { useLanguage } from '../../language';
 import Avatar from '../../components/Avatar';
@@ -9,8 +9,29 @@ import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../components/Toast';
 import ResidentForm from '../../components/ResidentForm';
 import StopPrescriptionButton from '../../components/StopPrescriptionButton';
+import VitalsChart from '../../components/VitalsChart';
 import { medLabel } from '../../utils';
 import '../people.css';
+
+const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const INCIDENT_TYPE_LABELS = {
+  fall: 'Fall',
+  symptom: 'Symptom',
+  adverse_reaction: 'Adverse reaction',
+  hospital_visit: 'Hospital visit',
+  other: 'Other',
+};
+
+function frequencySummary(p) {
+  if (p.is_prn) return '';
+  if (p.frequency_type === 'days_of_week' && p.days_of_week?.length) {
+    return ` · ${p.days_of_week.map((d) => WEEKDAY_NAMES[d] || d).join(', ')}`;
+  }
+  if (p.frequency_type === 'interval' && p.interval_days) {
+    return ` · Every ${p.interval_days} days`;
+  }
+  return '';
+}
 
 // '2026-12-05' -> '5 Dec 2026'
 function niceDate(d) {
@@ -36,6 +57,7 @@ export default function ResidentDetail() {
   const [resident, setResident] = useState(null);
   const [reports, setReports] = useState([]);
   const [vitals, setVitals] = useState([]);
+  const [incidents, setIncidents] = useState([]);
   const [pastPrescriptions, setPastPrescriptions] = useState([]);
   const [editingRxId, setEditingRxId] = useState(null);
   const [error, setError] = useState('');
@@ -43,12 +65,15 @@ export default function ResidentDetail() {
   const [caregivers, setCaregivers] = useState([]);
   const [newCaregiver, setNewCaregiver] = useState('');
   const [downloading, setDownloading] = useState(false);
+  const [downloadingMar, setDownloadingMar] = useState(false);
+  const [marMonth, setMarMonth] = useState(() => new Date().toISOString().slice(0, 7));
 
   const load = useCallback(async () => {
     try {
       const requests = [
         api.get(`/residents/${id}`),
         api.get('/vitals', { params: { resident_id: id, limit: 15 } }),
+        api.get('/incidents', { params: { resident_id: id, limit: 20 } }),
       ];
       if (!isCaregiver) requests.push(api.get(`/residents/${id}/health-reports`));
       if (isDoctor) requests.push(api.get('/prescriptions', { params: { resident_id: id, include_inactive: true } }));
@@ -56,12 +81,14 @@ export default function ResidentDetail() {
       const resList = await Promise.all(requests);
       const r = resList[0];
       const v = resList[1];
-      let idx = 2;
+      const inc = resList[2];
+      let idx = 3;
       const h = !isCaregiver ? resList[idx++] : null;
       const allRx = isDoctor ? resList[idx++] : null;
 
       setResident(r.data);
       setVitals(v.data);
+      setIncidents(inc.data);
       setReports(h ? h.data : []);
       setPastPrescriptions(allRx ? allRx.data.filter((p) => !p.is_active) : []);
       setNewCaregiver(r.data.caregiver_id ? String(r.data.caregiver_id) : '');
@@ -146,6 +173,31 @@ export default function ResidentDetail() {
     }
   }
 
+  async function downloadMarPdf() {
+    setDownloadingMar(true);
+    try {
+      const res = await api.get(`/residents/${id}/mar/pdf`, {
+        params: { month: marMonth },
+        responseType: 'blob',
+      });
+      const blob = new Blob([res.data], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const slug = (resident?.name || 'resident').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'resident';
+      link.href = url;
+      link.download = `mar-${slug}-${marMonth}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast(t('Monthly MAR PDF downloaded'));
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setDownloadingMar(false);
+    }
+  }
+
   if (error) {
     return (
       <section>
@@ -224,8 +276,25 @@ export default function ResidentDetail() {
       </div>
 
       {!editing && (
-        <Link className="btn btn-outline btn-small" to={`${backPath}/${resident.id}/history`}
-              style={{ display: 'block', textAlign: 'center', textDecoration: 'none', margin: '0.8rem 0' }}>View dose history</Link>
+        <div className="row-actions" style={{ margin: '0.8rem 0', flexWrap: 'wrap' }}>
+          <Link className="btn btn-outline btn-small" to={`${backPath}/${resident.id}/history`}
+                style={{ flex: 1, textAlign: 'center', textDecoration: 'none' }}>View dose history</Link>
+          {(isManager || isDoctor) && (
+            <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flex: 1 }}>
+              <input type="month" value={marMonth} onChange={(e) => setMarMonth(e.target.value)}
+                     aria-label={t('MAR month')} style={{ minHeight: '38px', padding: '0.3rem 0.5rem', width: 'auto' }} />
+              <button type="button" className="btn btn-outline btn-small" onClick={downloadMarPdf} disabled={downloadingMar}
+                      style={{ whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                <FileDown size={15} aria-hidden="true" />
+                {downloadingMar ? t('Generating…') : t('MAR PDF')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {isManager && !editing && (
+        <FamilyAccessCard resident={resident} onChanged={load} />
       )}
 
       {isManager && !editing && (
@@ -274,8 +343,14 @@ export default function ResidentDetail() {
               </div>
             )}
             {p.instructions && <p className="muted small">{p.instructions}</p>}
+            {p.hold_rule && (
+              <p className="warn-box" style={{ margin: '0.35rem 0', padding: '0.35rem 0.6rem', fontSize: '0.85rem' }}>
+                <strong>{t('Hold rule')}:</strong> {p.hold_rule}
+              </p>
+            )}
             <p className="muted small">
               From {niceDate(p.start_date)}{p.end_date ? ` to ${niceDate(p.end_date)}` : ', ongoing'}
+              {frequencySummary(p)}
               {p.quantity_per_dose > 1 ? ` · ${p.quantity_per_dose} units/dose` : ''}
             </p>
             {isCaregiver && p.is_prn && resident.is_active && !p.is_expired && (
@@ -312,9 +387,17 @@ export default function ResidentDetail() {
         {(isDoctor || isCaregiver) && resident.is_active && (
           <AddVitalsForm residentId={resident.id} onAdded={load} />
         )}
+        <VitalsChart vitals={vitals} />
         {vitals.length === 0 && <p className="muted">No vitals recorded yet.</p>}
         {vitals.map((v) => <VitalRow key={v.id} vital={v} />)}
       </div>
+
+      <IncidentsCard
+        resident={resident}
+        incidents={incidents}
+        canResolve={isDoctor || isManager}
+        onChanged={load}
+      />
 
       {!isCaregiver && (
         <div className="card">
@@ -393,6 +476,7 @@ function EditPrescriptionForm({ prescription, onSaved, onCancel }) {
   const toast = useToast();
   const [qty, setQty] = useState(prescription.quantity_per_dose ?? 1);
   const [instructions, setInstructions] = useState(prescription.instructions ?? '');
+  const [holdRule, setHoldRule] = useState(prescription.hold_rule ?? '');
   const [endDate, setEndDate] = useState(prescription.end_date ?? '');
   const [times, setTimes] = useState(prescription.times?.length ? prescription.times : ['08:00']);
   const [maxDaily, setMaxDaily] = useState(prescription.max_daily_doses ?? 3);
@@ -411,6 +495,7 @@ function EditPrescriptionForm({ prescription, onSaved, onCancel }) {
       await api.patch(`/prescriptions/${prescription.id}`, {
         quantity_per_dose: Number(qty),
         instructions: instructions.trim() || null,
+        hold_rule: holdRule.trim() || null,
         end_date: endDate || null,
         ...(prescription.is_prn ? { max_daily_doses: Number(maxDaily) } : { times }),
       });
@@ -441,6 +526,11 @@ function EditPrescriptionForm({ prescription, onSaved, onCancel }) {
       <label htmlFor={`ep-ins-${prescription.id}`}>Instructions</label>
       <input id={`ep-ins-${prescription.id}`} value={instructions} maxLength={255}
              onChange={(e) => setInstructions(e.target.value)} />
+
+      <label htmlFor={`ep-hold-${prescription.id}`}>{t('Hold / safety rule (optional)')}</label>
+      <input id={`ep-hold-${prescription.id}`} value={holdRule} maxLength={255}
+             placeholder={t('e.g. Hold if systolic BP < 100')}
+             onChange={(e) => setHoldRule(e.target.value)} />
 
       {prescription.is_prn ? (
         <>
@@ -687,5 +777,241 @@ function AddReport({ residentId, onAdded }) {
         <button className="btn btn-ghost" type="button" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
       </div>
     </form>
+  );
+}
+
+function IncidentsCard({ resident, incidents, canResolve, onChanged }) {
+  const { t } = useLanguage();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [type, setType] = useState('symptom');
+  const [severity, setSeverity] = useState('medium');
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [actionTaken, setActionTaken] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.post('/incidents', {
+        resident_id: resident.id,
+        incident_type: type,
+        severity,
+        title: title.trim(),
+        description: description.trim(),
+        action_taken: actionTaken.trim() || null,
+      });
+      toast(t('Incident logged'));
+      setTitle(''); setDescription(''); setActionTaken('');
+      setOpen(false);
+      onChanged();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resolveIncident(id) {
+    try {
+      await api.patch(`/incidents/${id}`, { status: 'resolved' });
+      toast(t('Incident marked resolved'));
+      onChanged();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-top">
+        <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+          <ShieldAlert size={18} aria-hidden="true" /> {t('Clinical incidents & falls')}
+        </h3>
+        {resident.is_active && !open && (
+          <button type="button" className="btn btn-primary btn-small" onClick={() => setOpen(true)}>
+            + {t('Log incident')}
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <form className="form-card" onSubmit={submit}>
+          <div className="two-col">
+            <div>
+              <label htmlFor="inc-type">{t('Type')}</label>
+              <select id="inc-type" value={type} onChange={(e) => setType(e.target.value)}>
+                {Object.entries(INCIDENT_TYPE_LABELS).map(([k, lbl]) => (
+                  <option key={k} value={k}>{t(lbl)}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="inc-sev">{t('Severity')}</label>
+              <select id="inc-sev" value={severity} onChange={(e) => setSeverity(e.target.value)}>
+                <option value="low">{t('Low')}</option>
+                <option value="medium">{t('Medium')}</option>
+                <option value="high">{t('High')}</option>
+              </select>
+            </div>
+          </div>
+          <label htmlFor="inc-title">{t('Summary')}</label>
+          <input id="inc-title" maxLength={150} value={title} onChange={(e) => setTitle(e.target.value)}
+                 placeholder={t('e.g. Slip near bathroom, no visible injury')} required />
+          <label htmlFor="inc-desc">{t('Details')}</label>
+          <textarea id="inc-desc" rows={2} maxLength={3000} value={description} onChange={(e) => setDescription(e.target.value)} required />
+          <label htmlFor="inc-act">{t('Immediate action taken')} ({t('Optional')})</label>
+          <input id="inc-act" maxLength={500} value={actionTaken} onChange={(e) => setActionTaken(e.target.value)} />
+          <div className="row-actions">
+            <button type="submit" className="btn btn-primary btn-small" disabled={busy}>{busy ? t('Saving…') : t('Save incident')}</button>
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => setOpen(false)} disabled={busy}>{t('Cancel')}</button>
+          </div>
+        </form>
+      )}
+
+      {incidents.length === 0 ? (
+        <p className="muted">{t('No incidents recorded.')}</p>
+      ) : (
+        incidents.map((inc) => (
+          <div key={inc.id} className="report">
+            <div className="card-top">
+              <div>
+                <strong>{inc.title}</strong>
+                <span className="tag" style={{ marginLeft: '0.4rem' }}>{t(INCIDENT_TYPE_LABELS[inc.incident_type] || inc.incident_type)}</span>
+                <span className={`tag ${inc.severity === 'high' ? 'tag-bad' : inc.severity === 'medium' ? 'tag-warn' : ''}`} style={{ marginLeft: '0.3rem', textTransform: 'capitalize' }}>
+                  {inc.severity}
+                </span>
+              </div>
+              <span className={`tag ${inc.status === 'resolved' ? 'tag-good' : 'tag-warn'}`}>
+                {inc.status === 'resolved' ? t('Resolved') : t('Open')}
+              </span>
+            </div>
+            <p className="muted small" style={{ margin: '0.2rem 0' }}>
+              {String(inc.occurred_at).slice(0, 16)} · {inc.reported_by_name}
+            </p>
+            <p style={{ margin: '0.25rem 0' }}>{inc.description}</p>
+            {inc.action_taken && <p className="muted small"><strong>{t('Action')}:</strong> {inc.action_taken}</p>}
+            {canResolve && inc.status === 'open' && (
+              <button type="button" className="btn btn-outline btn-small" style={{ marginTop: '0.35rem' }} onClick={() => resolveIncident(inc.id)}>
+                {t('Mark resolved')}
+              </button>
+            )}
+          </div>
+        ))
+      )}
+    </div>
+  );
+}
+
+function FamilyAccessCard({ resident, onChanged }) {
+  const { t } = useLanguage();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [digest, setDigest] = useState(null);
+
+  const portalUrl = resident.family_token
+    ? `${window.location.origin}/family/${resident.family_token}`
+    : null;
+
+  async function enablePortal() {
+    setBusy(true);
+    try {
+      await api.post(`/family/residents/${resident.id}/token`);
+      toast(t('Family portal link generated'));
+      onChanged();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokePortal() {
+    if (!window.confirm(t('Revoke the current family link? Existing links will stop working immediately.'))) return;
+    setBusy(true);
+    try {
+      await api.delete(`/family/residents/${resident.id}/token`);
+      toast(t('Family portal link revoked'));
+      setDigest(null);
+      onChanged();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyLink() {
+    if (!portalUrl) return;
+    try {
+      await navigator.clipboard.writeText(portalUrl);
+      toast(t('Family portal link copied'));
+    } catch {
+      toast(portalUrl);
+    }
+  }
+
+  async function loadDigest() {
+    setBusy(true);
+    try {
+      const res = await api.get(`/family/residents/${resident.id}/digest`);
+      setDigest(res.data);
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <div className="card-top">
+        <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+          <Share2 size={18} aria-hidden="true" /> {t('Family portal & digest')}
+        </h3>
+        <span className={`tag ${portalUrl ? 'tag-good' : 'tag-muted'}`}>
+          {portalUrl ? t('Enabled') : t('Off')}
+        </span>
+      </div>
+      <p className="muted small">
+        {t('Share a read-only care update link with the emergency contact (adherence, vitals, and doctor summaries; no internal staff notes).')}
+      </p>
+
+      {!portalUrl ? (
+        <div className="row-actions">
+          <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={enablePortal}>
+            {t('Generate family link')}
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="whatsapp-editor" style={{ marginTop: '0.5rem' }}>
+            <div className="small" style={{ wordBreak: 'break-all', fontWeight: 600 }}>
+              <Link to={`/family/${resident.family_token}`} target="_blank" rel="noreferrer">{portalUrl}</Link>
+            </div>
+          </div>
+          <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-outline btn-small" onClick={copyLink}>{t('Copy link')}</button>
+            <button type="button" className="btn btn-outline btn-small" disabled={busy} onClick={loadDigest}>{t('Weekly digest')}</button>
+            <button type="button" className="btn btn-danger btn-small" disabled={busy} onClick={revokePortal}>{t('Revoke')}</button>
+          </div>
+          {digest && (
+            <div className="form-card" style={{ marginTop: '0.6rem' }}>
+              <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: '0.85rem', margin: 0 }}>{digest.message}</pre>
+              <div className="row-actions">
+                {digest.wa_url && (
+                  <a className="btn btn-primary btn-small" href={digest.wa_url} target="_blank" rel="noreferrer" style={{ textDecoration: 'none' }}>
+                    {t('Open in WhatsApp')}
+                  </a>
+                )}
+                <button type="button" className="btn btn-ghost btn-small" onClick={() => setDigest(null)}>{t('Close')}</button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }

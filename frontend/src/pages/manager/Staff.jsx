@@ -12,6 +12,7 @@ export default function Staff() {
   const { t } = useLanguage();
   const toast = useToast();
   const [staff, setStaff] = useState(null);
+  const [covers, setCovers] = useState([]);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
   const [adding, setAdding] = useState(false);
@@ -19,8 +20,9 @@ export default function Staff() {
 
   const load = useCallback(async () => {
     try {
-      const res = await api.get('/users');
-      setStaff(res.data);
+      const [uRes, cRes] = await Promise.all([api.get('/users'), api.get('/users/covers')]);
+      setStaff(uRes.data);
+      setCovers(cRes.data);
       setError('');
     } catch (err) {
       setError(errorMessage(err));
@@ -105,6 +107,14 @@ export default function Staff() {
           target={editingUser}
           onClose={() => setEditingUser(null)}
           onSaved={() => { setEditingUser(null); load(); }}
+        />
+      )}
+
+      {staff && (
+        <ShiftCoveragePanel
+          caregivers={staff.filter((u) => u.role === 'caregiver' && u.is_active)}
+          covers={covers}
+          onChanged={load}
         />
       )}
     </section>
@@ -319,5 +329,121 @@ function AddStaffForm({ onDone, onCancel }) {
         <button className="btn btn-ghost" type="button" onClick={onCancel} disabled={busy}>{t('Cancel')}</button>
       </div>
     </form>
+  );
+}
+
+function ShiftCoveragePanel({ caregivers, covers, onChanged }) {
+  const { t } = useLanguage();
+  const toast = useToast();
+  const today = new Date().toLocaleDateString('en-CA');
+  const [open, setOpen] = useState(false);
+  const [primaryId, setPrimaryId] = useState('');
+  const [coverId, setCoverId] = useState('');
+  const [startDate, setStartDate] = useState(today);
+  const [endDate, setEndDate] = useState(today);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function addCover(e) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.post('/users/covers', {
+        primary_caregiver_id: Number(primaryId),
+        cover_caregiver_id: Number(coverId),
+        start_date: startDate,
+        end_date: endDate,
+        note: note.trim() || null,
+      });
+      toast(t('Shift cover assigned'));
+      setPrimaryId(''); setCoverId(''); setNote(''); setOpen(false);
+      onChanged();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeCover(id) {
+    try {
+      await api.delete(`/users/covers/${id}`);
+      toast(t('Shift cover removed'));
+      onChanged();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  }
+
+  return (
+    <div className="card" style={{ marginTop: '1.2rem' }}>
+      <div className="card-top">
+        <h3>{t('Temporary shift cover')}</h3>
+        {caregivers.length >= 2 && !open && (
+          <button type="button" className="btn btn-outline btn-small" onClick={() => setOpen(true)}>
+            + {t('Assign cover')}
+          </button>
+        )}
+      </div>
+      <p className="muted small">{t('Let another caregiver cover a colleague’s residents temporarily without changing permanent assignments.')}</p>
+
+      {open && (
+        <form className="form-card" onSubmit={addCover}>
+          <div className="two-col">
+            <div>
+              <label htmlFor="sc-primary">{t('Away caregiver')}</label>
+              <select id="sc-primary" value={primaryId} onChange={(e) => setPrimaryId(e.target.value)} required>
+                <option value="" disabled>{t('Choose caregiver')}</option>
+                {caregivers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="sc-cover">{t('Covered by')}</label>
+              <select id="sc-cover" value={coverId} onChange={(e) => setCoverId(e.target.value)} required>
+                <option value="" disabled>{t('Choose caregiver')}</option>
+                {caregivers.filter((c) => String(c.id) !== primaryId).map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="two-col">
+            <div>
+              <label htmlFor="sc-start">{t('From')}</label>
+              <input id="sc-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
+            </div>
+            <div>
+              <label htmlFor="sc-end">{t('To')}</label>
+              <input id="sc-end" type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} required />
+            </div>
+          </div>
+          <label htmlFor="sc-note">{t('Note')} ({t('Optional')})</label>
+          <input id="sc-note" maxLength={255} value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('e.g. Weekend leave cover')} />
+          <div className="row-actions">
+            <button type="submit" className="btn btn-primary btn-small" disabled={busy}>{busy ? t('Saving…') : t('Save cover')}</button>
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => setOpen(false)} disabled={busy}>{t('Cancel')}</button>
+          </div>
+        </form>
+      )}
+
+      {covers.length === 0 ? (
+        <p className="muted small" style={{ marginTop: '0.5rem' }}>{t('No active or upcoming shift covers.')}</p>
+      ) : (
+        covers.map((c) => (
+          <div key={c.id} className="rx">
+            <div className="card-top">
+              <div>
+                <strong>{c.cover_caregiver_name}</strong> {t('covering for')} <strong>{c.primary_caregiver_name}</strong>
+                {c.is_currently_active && <span className="tag tag-good" style={{ marginLeft: '0.4rem' }}>{t('Active today')}</span>}
+              </div>
+              <button type="button" className="btn btn-ghost btn-small" onClick={() => removeCover(c.id)}>{t('Remove')}</button>
+            </div>
+            <p className="muted small">
+              {c.start_date} {t('to')} {c.end_date}{c.note ? ` · ${c.note}` : ''}
+            </p>
+          </div>
+        ))
+      )}
+    </div>
   );
 }

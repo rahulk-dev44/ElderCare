@@ -19,6 +19,8 @@ router.use('/users', require('./users'));
 router.use('/residents', require('./residents'));
 router.use('/health-reports', require('./healthReports'));
 router.use('/vitals', require('./vitals'));
+router.use('/incidents', require('./incidents'));
+router.use('/family', require('./family'));
 
 // ---- Person C -------------------------------------------------------------
 router.use('/medicines', require('./medicines'));

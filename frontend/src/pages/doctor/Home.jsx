@@ -22,8 +22,18 @@ export default function DoctorHome() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    Promise.all([api.get('/residents'), api.get('/doses/missed'), api.get('/medicines')])
-      .then(([r, m, med]) => setData({ residents: r.data, missed: m.data, medicines: med.data }))
+    Promise.all([
+      api.get('/residents'),
+      api.get('/doses/missed'),
+      api.get('/medicines'),
+      api.get('/dashboard/analytics'),
+    ])
+      .then(([r, m, med, an]) => setData({
+        residents: r.data,
+        missed: m.data,
+        medicines: med.data,
+        analytics: an.data,
+      }))
       .catch((err) => setError(errorMessage(err)));
   }, []);
 
@@ -33,6 +43,8 @@ export default function DoctorHome() {
   const low = data.medicines.filter((m) => m.is_low_stock);
   const expiring = data.medicines.filter((m) => m.expires_soon);
   const noCaregiver = data.residents.filter((r) => !r.caregiver_id).length;
+  const abnormalVitals = data.analytics?.abnormal_vitals || [];
+  const openIncidents = data.analytics?.open_incidents || [];
 
   return (
     <section>
@@ -53,10 +65,24 @@ export default function DoctorHome() {
         <Link className="btn btn-primary" to="/doctor/missed">Missed log</Link>
       </div>
 
-      {(low.length > 0 || expiring.length > 0 || noCaregiver > 0) && (
+      {(low.length > 0 || expiring.length > 0 || noCaregiver > 0 || abnormalVitals.length > 0 || openIncidents.length > 0) && (
         <div className="card">
           <h3>{t('Needs attention')}</h3>
           <ul className="attention-list">
+            {openIncidents.map((inc) => (
+              <li key={`inc${inc.id}`}>
+                <Link to={`/doctor/residents/${inc.resident_id}`}><strong>{inc.resident_name}</strong></Link>: {inc.title} ({inc.severity} {inc.incident_type})
+              </li>
+            ))}
+            {abnormalVitals.map((v) => (
+              <li key={`vit${v.resident_id}`}>
+                <Link to={`/doctor/residents/${v.resident_id}`}><strong>{v.resident_name}</strong></Link>: abnormal vitals
+                {v.systolic_bp ? ` (BP ${v.systolic_bp}/${v.diastolic_bp})` : ''}
+                {v.spo2_pct ? ` (SpO₂ ${v.spo2_pct}%)` : ''}
+                {v.blood_sugar ? ` (Sugar ${v.blood_sugar})` : ''}
+                {v.temperature_c ? ` (Temp ${v.temperature_c}°C)` : ''}
+              </li>
+            ))}
             {low.map((m) => <li key={`l${m.id}`}><strong>{m.name}</strong> is low on stock ({m.stock} left). Tell the manager.</li>)}
             {expiring.map((m) => <li key={`e${m.id}`}><strong>{m.name}</strong> expires on {m.expiry_date}.</li>)}
             {noCaregiver > 0 && <li>{noCaregiver} {noCaregiver === 1 ? 'resident has' : 'residents have'} no caregiver assigned.</li>}

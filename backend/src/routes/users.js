@@ -4,7 +4,7 @@ const bcrypt = require('bcrypt');
 const pool = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, forbidden, notFound, conflict, asyncHandler } = require('../utils/errors');
-const { isEmail, str, parseId } = require('../utils/validate');
+const { isEmail, str, parseId, isValidDate, optionalText } = require('../utils/validate');
 
 const router = express.Router();
 router.use(authenticate, requireRole('manager')); // every route in this file is manager-only
@@ -185,6 +185,67 @@ router.patch('/:id', asyncHandler(async (req, res) => {
   await pool.query(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
   const [rows] = await pool.query('SELECT id, name, email, role, is_active, avatar_url, phone_number, address, job_title, whatsapp_number, whatsapp_opt_in, whatsapp_opted_in_at FROM users WHERE id = ?', [id]);
   res.json(toUser(rows[0]));
+}));
+
+// ---- Temporary Caregiver Shift Covers (manager) --------------------------
+
+// GET /api/users/covers
+router.get('/covers', asyncHandler(async (req, res) => {
+  const [rows] = await pool.query(
+    `SELECT c.id, c.primary_caregiver_id, p.name AS primary_caregiver_name,
+            c.cover_caregiver_id, cv.name AS cover_caregiver_name,
+            c.start_date, c.end_date, c.note, c.is_active,
+            (c.is_active = 1 AND CURDATE() BETWEEN c.start_date AND c.end_date) AS is_currently_active
+       FROM caregiver_covers c
+       JOIN users p  ON p.id = c.primary_caregiver_id
+       JOIN users cv ON cv.id = c.cover_caregiver_id
+      WHERE c.is_active = 1 AND c.end_date >= CURDATE()
+      ORDER BY c.start_date ASC, c.id DESC`);
+  res.json(rows.map((r) => ({ ...r, is_active: !!r.is_active, is_currently_active: !!r.is_currently_active })));
+}));
+
+// POST /api/users/covers   body: { primary_caregiver_id, cover_caregiver_id, start_date, end_date, note? }
+router.post('/covers', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const primaryId = parseId(b.primary_caregiver_id, 'primary_caregiver_id');
+  const coverId = parseId(b.cover_caregiver_id, 'cover_caregiver_id');
+  if (primaryId === coverId) throw badRequest('A caregiver cannot cover for themselves');
+  if (!isValidDate(b.start_date) || !isValidDate(b.end_date)) {
+    throw badRequest('start_date and end_date must be YYYY-MM-DD');
+  }
+  if (b.end_date < b.start_date) throw badRequest('end_date must not be before start_date');
+  const note = optionalText(b.note, 255, 'note');
+
+  const [users] = await pool.query(
+    "SELECT id, role, is_active FROM users WHERE id IN (?) AND role = 'caregiver' AND is_active = 1",
+    [[primaryId, coverId]]);
+  if (users.length < 2) throw badRequest('Both primary and cover caregivers must be active caregivers');
+
+  const [result] = await pool.query(
+    `INSERT INTO caregiver_covers
+       (primary_caregiver_id, cover_caregiver_id, start_date, end_date, note, created_by)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [primaryId, coverId, b.start_date, b.end_date, note, req.user.id]);
+
+  const [rows] = await pool.query(
+    `SELECT c.id, c.primary_caregiver_id, p.name AS primary_caregiver_name,
+            c.cover_caregiver_id, cv.name AS cover_caregiver_name,
+            c.start_date, c.end_date, c.note, c.is_active,
+            (c.is_active = 1 AND CURDATE() BETWEEN c.start_date AND c.end_date) AS is_currently_active
+       FROM caregiver_covers c
+       JOIN users p  ON p.id = c.primary_caregiver_id
+       JOIN users cv ON cv.id = c.cover_caregiver_id
+      WHERE c.id = ?`,
+    [result.insertId]);
+  res.status(201).json({ ...rows[0], is_active: !!rows[0].is_active, is_currently_active: !!rows[0].is_currently_active });
+}));
+
+// DELETE /api/users/covers/:id
+router.delete('/covers/:id', asyncHandler(async (req, res) => {
+  const id = parseId(req.params.id, 'cover id');
+  const [result] = await pool.query('UPDATE caregiver_covers SET is_active = 0 WHERE id = ? AND is_active = 1', [id]);
+  if (!result.affectedRows) throw notFound('Shift cover not found');
+  res.json({ deleted: true, id });
 }));
 
 module.exports = router;

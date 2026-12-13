@@ -18,8 +18,16 @@ const CREATE_DOSES = `
     JOIN residents r     ON r.id = p.resident_id AND r.is_active = 1
    WHERE s.is_active = 1
      AND p.is_active = 1
+     AND p.is_prn = 0
      AND p.start_date <= CURDATE()
-     AND (p.end_date IS NULL OR p.end_date >= CURDATE())`;
+     AND (p.end_date IS NULL OR p.end_date >= CURDATE())
+     AND (
+       p.frequency_type = 'daily'
+       OR (p.frequency_type = 'days_of_week' AND p.days_of_week IS NOT NULL
+           AND FIND_IN_SET(CAST(DAYOFWEEK(CURDATE()) - 1 AS CHAR), p.days_of_week) > 0)
+       OR (p.frequency_type = 'interval' AND p.interval_days IS NOT NULL AND p.interval_days >= 2
+           AND MOD(DATEDIFF(CURDATE(), p.start_date), p.interval_days) = 0)
+     )`;
 
 // onlyUpcoming = true skips times that are already more than 30 minutes past,
 // otherwise a mid-day top-up would create doses that are instantly 'missed'.
