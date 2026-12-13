@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
+import Loading from '../../components/Loading';
 
 // Manager home: today's numbers from GET /api/dashboard/summary.
 // Person B / C: add links or more cards here as your pages are finished.
@@ -13,7 +14,7 @@ export default function ManagerDashboard() {
   }, []);
 
   if (error) return <div className="error-box" role="alert">{error}</div>;
-  if (!data) return <p className="muted">Loading...</p>;
+  if (!data) return <Loading />;
 
   const d = data.doses_today;
   return (

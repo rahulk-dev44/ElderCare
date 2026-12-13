@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../api';
+import Loading from './Loading';
 import { useToast } from './Toast';
 import ResidentForm from './ResidentForm';
 import '../pages/people.css';
@@ -64,12 +65,12 @@ export default function ResidentList({ basePath, canAdd = false }) {
              onChange={(e) => setSearch(e.target.value)} aria-label="Search residents" />
 
       {error && <div className="error-box" role="alert">{error}</div>}
-      {residents === null && !error && <p className="muted">Loading...</p>}
+      {residents === null && !error && <Loading />}
       {residents && residents.length === 0 && (
         <div className="empty"><p className="muted">{search ? 'No residents match your search.' : 'No residents yet.'}</p></div>
       )}
 
-      {residents && residents.map((r) => (
+      {residents && <div className="card-list">{residents.map((r) => (
         <Link key={r.id} to={`${basePath}/${r.id}`} className="card card-link">
           <div className="card-top">
             <div>
@@ -82,7 +83,7 @@ export default function ResidentList({ basePath, canAdd = false }) {
           </div>
           {r.allergies && <span className="tag tag-bad">Allergy: {r.allergies}</span>}
         </Link>
-      ))}
+      ))}</div>}
     </section>
   );
 }

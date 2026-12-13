@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import api, { errorMessage } from '../../api';
+import Loading from '../../components/Loading';
 import DoseCard from '../../components/DoseCard';
 import { formatTime, medLabel, useAutoRefresh } from '../../utils';
 
@@ -30,11 +32,11 @@ export default function Today() {
     <section>
       <div className="page-head">
         <h2>Today's medicines</h2>
-        <button className="btn-link" onClick={load}>Refresh</button>
+        <button className="btn btn-ghost btn-small btn-refresh" onClick={load}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
       </div>
 
       {error && <div className="error-box" role="alert">{error}</div>}
-      {doses === null && !error && <p className="muted">Loading...</p>}
+      {doses === null && !error && <Loading />}
 
       {doses && (
         <>
@@ -49,22 +51,24 @@ export default function Today() {
 
           {shown.length === 0 && <div className="empty"><p className="muted">No doses to show.</p></div>}
 
-          {shown.map((d) =>
-            d.status === 'pending' ? (
-              <DoseCard key={d.id} dose={d} onChanged={load} />
-            ) : (
-              <article key={d.id} className="dose dose-done">
-                <div className="dose-head">
-                  <span className="dose-time">{formatTime(d.scheduled_at)}</span>
-                  <span className={`badge badge-${d.status}`}>{LABEL[d.status]}</span>
-                </div>
-                <h3 className="dose-resident">{d.resident_name}</h3>
-                <p className="dose-med">{medLabel(d)}</p>
-                {d.status === 'given' && <p className="muted small">Given at {formatTime(d.given_at)}</p>}
-                {d.note && <p className="muted small">Note: {d.note}</p>}
-              </article>
-            )
-          )}
+          <div className="dose-list">
+            {shown.map((d) =>
+              d.status === 'pending' ? (
+                <DoseCard key={d.id} dose={d} onChanged={load} />
+              ) : (
+                <article key={d.id} className="dose dose-done">
+                  <div className="dose-head">
+                    <span className="dose-time">{formatTime(d.scheduled_at)}</span>
+                    <span className={`badge badge-${d.status}`}>{LABEL[d.status]}</span>
+                  </div>
+                  <h3 className="dose-resident">{d.resident_name}</h3>
+                  <p className="dose-med">{medLabel(d)}</p>
+                  {d.status === 'given' && <p className="muted small">Given at {formatTime(d.given_at)}</p>}
+                  {d.note && <p className="muted small">Note: {d.note}</p>}
+                </article>
+              )
+            )}
+          </div>
         </>
       )}
     </section>

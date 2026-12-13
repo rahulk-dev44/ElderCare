@@ -15,6 +15,11 @@ export function minutesLate(s) {
   return Math.max(0, Math.floor((Date.now() - parseDbDate(s).getTime()) / 60000));
 }
 
+// Minutes until a dose is due (negative once it is late)
+export function minutesUntil(s) {
+  return Math.ceil((parseDbDate(s).getTime() - Date.now()) / 60000);
+}
+
 // A short beep to catch the caregiver's attention (browsers only allow it
 // after the user has tapped something on the page once).
 export function beep() {

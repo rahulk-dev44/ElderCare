@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
+import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
 import '../people.css';
 import '../medicine.css';
@@ -85,7 +86,7 @@ export default function Prescribe() {
       </section>
     );
   }
-  if (!resident) return <p className="muted">Loading...</p>;
+  if (!resident) return <Loading />;
 
   return (
     <section>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import api, { errorMessage } from '../../api';
+import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
 import '../people.css';
 
@@ -65,9 +66,10 @@ export default function Staff() {
       </div>
 
       {error && <div className="error-box" role="alert">{error}</div>}
-      {staff === null && !error && <p className="muted">Loading...</p>}
+      {staff === null && !error && <Loading />}
       {staff && shown.length === 0 && <div className="empty"><p className="muted">No staff to show.</p></div>}
 
+      <div className="card-list">
       {shown.map((u) => (
         <article key={u.id} className="card" style={u.is_active ? undefined : { opacity: 0.7 }}>
           <div className="card-top">
@@ -101,6 +103,7 @@ export default function Staff() {
           </div>
         </article>
       ))}
+      </div>
     </section>
   );
 }

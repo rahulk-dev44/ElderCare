@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import api, { errorMessage } from '../../api';
+import Loading from '../../components/Loading';
 import DoseCard from '../../components/DoseCard';
 import { beep, useAutoRefresh } from '../../utils';
 
@@ -43,7 +44,7 @@ export default function DueNow() {
       {updated && <p className="muted small">Updated {updated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}. Refreshes automatically.</p>}
 
       {error && <div className="error-box" role="alert">{error}</div>}
-      {doses === null && !error && <p className="muted">Loading...</p>}
+      {doses === null && !error && <Loading />}
 
       {doses && doses.length > 0 && (
         <>

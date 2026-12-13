@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Pill } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { errorMessage } from '../api';
@@ -36,7 +37,10 @@ export default function Login() {
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={handleSubmit}>
-        <h1>MedCare</h1>
+        <div className="login-brand">
+          <span className="brand-icon" aria-hidden="true"><Pill size={22} /></span>
+          <h1>MedCare</h1>
+        </div>
         <p className="muted">Medicine management for the home</p>
 
         <label htmlFor="email">Email</label>

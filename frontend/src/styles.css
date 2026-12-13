@@ -14,12 +14,18 @@ button, input, select { font: inherit; }
 
 /* page frame */
 .app { min-height: 100vh; display: flex; flex-direction: column; }
-.topbar { background: var(--teal); color: #fff; padding: 0.7rem 1rem; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 5; }
+.topbar { background: var(--teal); color: #fff; padding: 0.6rem 1rem; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 5; }
+.topbar-brand { display: flex; align-items: center; gap: 0.55rem; line-height: 1.15; }
+.brand-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; background: var(--teal); color: #fff; flex: none; }
+.brand-icon-sm { width: 32px; height: 32px; background: rgba(255, 255, 255, 0.18); }
 .whoami { display: block; font-size: 0.8rem; opacity: 0.85; text-transform: capitalize; }
 .content { flex: 1; width: 100%; max-width: 640px; margin: 0 auto; padding: 1rem 1rem 5.5rem; }
 .tabbar { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--line); display: flex; z-index: 5; }
-.tabbar a { flex: 1; text-align: center; padding: 0.9rem 0.5rem; color: var(--muted); text-decoration: none; font-weight: 600; }
+.tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; text-align: center; padding: 0.55rem 0.2rem calc(0.55rem + env(safe-area-inset-bottom, 0px)); color: var(--muted); text-decoration: none; font-weight: 600; font-size: 0.78rem; line-height: 1.1; white-space: nowrap; }
 .tabbar a.active { color: var(--teal); box-shadow: inset 0 3px 0 var(--teal); }
+/* icon-only buttons (logout) */
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--teal-d); cursor: pointer; flex: none; }
+.icon-btn-on-dark { background: rgba(255, 255, 255, 0.15); border-color: transparent; color: #fff; }
 .page-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.3rem; }
 .section-title { margin: 1.2rem 0 0.5rem; font-size: 0.95rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 
@@ -88,3 +94,59 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px 
 .toasts { position: fixed; top: 4.2rem; left: 50%; transform: translateX(-50%); width: min(92vw, 420px); z-index: 20; display: grid; gap: 0.5rem; }
 .toast { padding: 0.75rem 1rem; border-radius: 10px; font-weight: 600; color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,0.2); }
 .toast-success { background: var(--good); } .toast-warn { background: var(--warn); } .toast-error { background: var(--bad); }
+.toast { display: flex; gap: 0.55rem; align-items: flex-start; }
+.toast svg { flex: none; margin-top: 0.1rem; }
+
+/* loading spinner (components/Loading.jsx) */
+.loading { display: flex; align-items: center; gap: 0.6rem; color: var(--muted); margin: 1rem 0; }
+.spinner { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--teal-l); border-top-color: var(--teal); animation: spin 0.8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+/* neutral badge for doses that are scheduled but not due yet */
+.badge-scheduled { background: #eef0f2; color: var(--muted); }
+
+/* page-head refresh button: thumb-friendly, does not stretch */
+.btn.btn-refresh { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.4rem; }
+/* also defined in people.css for manager/doctor pages; global copy for caregiver pages */
+.btn-small { padding: 0.5rem 0.9rem; min-height: 40px; font-size: 0.92rem; }
+
+/* desktop sidebar (Layout.jsx) — hidden until the >=900px breakpoint below */
+.sidebar { display: none; }
+.sidebar-brand { display: flex; align-items: center; gap: 0.6rem; color: var(--teal-d); font-size: 1.15rem; font-weight: 800; padding: 0.2rem 0.4rem 1.1rem; }
+.sidebar-nav { display: flex; flex-direction: column; gap: 0.25rem; }
+.sidebar-nav a { display: flex; align-items: center; gap: 0.7rem; padding: 0.65rem 0.7rem; border-radius: 10px; color: var(--muted); text-decoration: none; font-weight: 600; }
+.sidebar-nav a.active { background: var(--teal-l); color: var(--teal-d); }
+.sidebar-nav a:hover { background: #f2f7f6; }
+.sidebar-nav a.active:hover { background: var(--teal-l); }
+.sidebar-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 0.9rem; display: flex; align-items: center; gap: 0.6rem; }
+.sidebar-foot .who { flex: 1; min-width: 0; line-height: 1.15; }
+.who-name { display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--teal-l); color: var(--teal-d); display: inline-flex; align-items: center; justify-content: center; font-weight: 800; flex: none; }
+
+/* login brand row */
+.login-brand { display: flex; align-items: center; gap: 0.6rem; }
+.login-brand .brand-icon { width: 40px; height: 40px; }
+
+/* subtle desktop affordances */
+@media (hover: hover) {
+  .btn-primary:hover { background: var(--teal-d); }
+  .btn-give:hover { filter: brightness(0.94); }
+  .btn-ghost:hover, .btn-outline:hover { border-color: var(--teal); }
+}
+.btn:active { transform: translateY(1px); }
+
+/* ---------- responsive: desktop ---------- */
+@media (min-width: 900px) {
+  .sidebar { display: flex; flex-direction: column; position: fixed; top: 0; left: 0; bottom: 0; width: 248px; background: #fff; border-right: 1px solid var(--line); padding: 1.1rem 0.9rem; z-index: 6; }
+  .topbar, .tabbar { display: none; }
+  .app { padding-left: 248px; } /* leave room for the fixed sidebar; .content stays centered */
+  .content { max-width: 1060px; padding: 2rem 2.5rem 3rem; }
+  .tiles { grid-template-columns: repeat(4, 1fr); }
+  .toasts { top: 1rem; }
+}
+@media (min-width: 1000px) {
+  /* two-column card/dose lists on wide screens */
+  .card-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.9rem; align-items: start; }
+  .dose-list { display: grid; grid-template-columns: 1fr 1fr; gap: 0 0.9rem; align-items: start; }
+}

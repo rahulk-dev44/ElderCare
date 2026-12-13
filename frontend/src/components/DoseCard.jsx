@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import api, { errorCode, errorMessage } from '../api';
 import { useToast } from './Toast';
-import { formatTime, medLabel, minutesLate } from '../utils';
+import { formatTime, medLabel, minutesLate, minutesUntil } from '../utils';
 
 const REASONS = ['Resident refused', 'Resident asleep', 'Resident unwell', 'Medicine unavailable', 'Other'];
 
@@ -15,6 +15,7 @@ export default function DoseCard({ dose, onChanged }) {
   const [extra, setExtra] = useState('');
 
   const late = minutesLate(dose.scheduled_at);
+  const until = minutesUntil(dose.scheduled_at);
 
   async function give() {
     setBusy(true);
@@ -56,7 +57,9 @@ export default function DoseCard({ dose, onChanged }) {
       <div className="dose-head">
         <span className="dose-time">{formatTime(dose.scheduled_at)}</span>
         {late > 0 ? <span className="badge badge-late">{late} min late</span>
-                  : <span className="badge badge-soon">Due soon</span>}
+                  : until <= 0 ? <span className="badge badge-soon">Due now</span>
+                  : until <= 60 ? <span className="badge badge-soon">Due in {until} min</span>
+                  : <span className="badge badge-scheduled">Scheduled</span>}
       </div>
 
       <h3 className="dose-resident">{dose.resident_name}</h3>

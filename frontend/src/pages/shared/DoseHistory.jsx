@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
+import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { formatTime, medLabel, parseDbDate } from '../../utils';
 import '../people.css';
@@ -133,7 +134,7 @@ export default function DoseHistory() {
       </div>
 
       {error && <div className="error-box" role="alert">{error}</div>}
-      {rows === null && !error && <p className="muted">Loading...</p>}
+      {rows === null && !error && <Loading />}
 
       {rows && !error && (
         <>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
+import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { formatTime, medLabel } from '../../utils';
 import '../people.css';
@@ -24,7 +25,7 @@ export default function DoctorHome() {
   }, []);
 
   if (error) return <div className="error-box" role="alert">{error}</div>;
-  if (!data) return <p className="muted">Loading...</p>;
+  if (!data) return <Loading />;
 
   const low = data.medicines.filter((m) => m.is_low_stock);
   const expiring = data.medicines.filter((m) => m.expires_soon);

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import api, { errorMessage } from '../../api';
+import Loading from '../../components/Loading';
 import '../people.css';
 
 const LABELS = { queued: 'Queued', sent: 'Sent', delivered: 'Delivered', failed: 'Failed' };
@@ -24,12 +26,13 @@ export default function Alerts() {
     <section>
       <div className="page-head">
         <h2>WhatsApp alerts</h2>
-        <button className="btn-link" onClick={load}>Refresh</button>
+        <button className="btn btn-ghost btn-small btn-refresh" onClick={load}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>
       </div>
       <p className="muted">Medication reminders sent to opted-in caregivers.</p>
       {error && <div className="error-box" role="alert">{error}</div>}
-      {alerts === null && !error && <p className="muted">Loading...</p>}
+      {alerts === null && !error && <Loading />}
       {alerts && alerts.length === 0 && <div className="empty"><p className="muted">No WhatsApp alerts yet.</p></div>}
+      <div className="card-list">
       {alerts?.map((alert) => (
         <article className="card alert-card" key={alert.id}>
           <div className="card-top">
@@ -45,6 +48,7 @@ export default function Alerts() {
           {alert.last_error && <p className="error-text">{alert.last_error}</p>}
         </article>
       ))}
+      </div>
     </section>
   );
 }

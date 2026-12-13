@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
+import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
 import '../people.css';
 import '../medicine.css';
@@ -99,7 +100,7 @@ export default function Inventory() {
       </div>
 
       {error && <div className="error-box" role="alert">{error}</div>}
-      {meds === null && !error && <p className="muted">Loading...</p>}
+      {meds === null && !error && <Loading />}
       {meds && shown.length === 0 && <div className="empty"><p className="muted">No medicines to show.</p></div>}
 
       {shown.map((m) => <MedicineCard key={m.id} med={m} onChanged={load} />)}

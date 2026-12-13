@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
+import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../components/Toast';
 import ResidentForm from '../../components/ResidentForm';
@@ -97,7 +98,7 @@ export default function ResidentDetail() {
       </section>
     );
   }
-  if (!resident) return <p className="muted">Loading...</p>;
+  if (!resident) return <Loading />;
 
   return (
     <section>
