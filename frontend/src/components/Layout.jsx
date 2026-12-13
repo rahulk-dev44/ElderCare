@@ -64,8 +64,8 @@ export default function Layout() {
             <button className="icon-btn" onClick={logout} aria-label={t('Log out')} title={t('Log out')}>
               <LogOut size={19} aria-hidden="true" />
             </button>
-            <LanguageSelect />
           </div>
+          <LanguageSelect />
         </div>
       </aside>
 
