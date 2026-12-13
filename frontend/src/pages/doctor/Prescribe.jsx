@@ -40,6 +40,8 @@ export default function Prescribe() {
   const [instructions, setInstructions] = useState('');
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState('');
+  const [isPrn, setIsPrn] = useState(false);
+  const [maxDailyDoses, setMaxDailyDoses] = useState(3);
   const [times, setTimes] = useState(['08:00']);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -59,8 +61,8 @@ export default function Prescribe() {
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
-    if (times.some((t) => !t)) return setError('Please fill in every time, or remove the empty one');
-    if (new Set(times).size !== times.length) return setError('The same time is listed twice');
+    if (!isPrn && times.some((t) => !t)) return setError('Please fill in every time, or remove the empty one');
+    if (!isPrn && new Set(times).size !== times.length) return setError('The same time is listed twice');
 
     setBusy(true);
     try {
@@ -69,9 +71,10 @@ export default function Prescribe() {
         medicine_id: Number(medicineId),
         quantity_per_dose: Number(quantity),
         instructions: instructions.trim() || null,
+        is_prn: isPrn,
+        ...(isPrn ? { max_daily_doses: Number(maxDailyDoses) } : { times }),
         start_date: startDate,
         end_date: endDate || null,
-        times,
       });
       toast(`Prescription saved for ${resident.name}`);
       navigate(`/doctor/residents/${residentId}`);
@@ -151,22 +154,43 @@ export default function Prescribe() {
         </div>
         <p className="hint">Leave the end date empty if the medicine is ongoing.</p>
 
-        <label>Times each day</label>
-        <div className="presets">
-          {PRESETS.map((p) => (
-            <button key={p.label} type="button" className="chip" onClick={() => setTimes(p.times)}>{p.label}</button>
-          ))}
+        <label>{t('Schedule type')}</label>
+        <div className="filters">
+          <button type="button" className={`chip ${!isPrn ? 'chip-on' : ''}`} onClick={() => setIsPrn(false)}>
+            {t('Scheduled times')}
+          </button>
+          <button type="button" className={`chip ${isPrn ? 'chip-on' : ''}`} onClick={() => setIsPrn(true)}>
+            {t('As needed (PRN)')}
+          </button>
         </div>
-        {times.map((t, i) => (
-          <div key={i} className="time-row">
-            <input type="time" value={t} onChange={(e) => setTimeAt(i, e.target.value)} aria-label={`Time ${i + 1}`} required />
-            {times.length > 1 && (
-              <button type="button" className="btn btn-ghost btn-small" onClick={() => setTimes(times.filter((_, idx) => idx !== i))}>Remove</button>
+
+        {isPrn ? (
+          <>
+            <label htmlFor="pf-max">{t('Max doses per day')}</label>
+            <input id="pf-max" type="number" inputMode="numeric" min={1} max={12} value={maxDailyDoses}
+                   onChange={(e) => setMaxDailyDoses(e.target.value)} required />
+            <p className="hint">{t('Caregivers can give this medicine when needed, up to this daily limit.')}</p>
+          </>
+        ) : (
+          <>
+            <label>Times each day</label>
+            <div className="presets">
+              {PRESETS.map((p) => (
+                <button key={p.label} type="button" className="chip" onClick={() => setTimes(p.times)}>{p.label}</button>
+              ))}
+            </div>
+            {times.map((t, i) => (
+              <div key={i} className="time-row">
+                <input type="time" value={t} onChange={(e) => setTimeAt(i, e.target.value)} aria-label={`Time ${i + 1}`} required />
+                {times.length > 1 && (
+                  <button type="button" className="btn btn-ghost btn-small" onClick={() => setTimes(times.filter((_, idx) => idx !== i))}>Remove</button>
+                )}
+              </div>
+            ))}
+            {times.length < 12 && (
+              <button type="button" className="btn btn-outline btn-small" onClick={() => setTimes([...times, ''])}>+ Add another time</button>
             )}
-          </div>
-        ))}
-        {times.length < 12 && (
-          <button type="button" className="btn btn-outline btn-small" onClick={() => setTimes([...times, ''])}>+ Add another time</button>
+          </>
         )}
 
         {error && <div className="error-box" role="alert">{error}</div>}
