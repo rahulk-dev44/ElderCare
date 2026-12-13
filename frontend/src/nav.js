@@ -11,6 +11,7 @@ export const roleHome = {
 export const navByRole = {
   caregiver: [
     { to: '/caregiver/today', label: 'Today', icon: 'today' },
+    { to: '/caregiver/residents', label: 'Residents', icon: 'residents' },
   ],
   manager: [
     { to: '/manager', label: 'Dashboard', icon: 'dashboard' },

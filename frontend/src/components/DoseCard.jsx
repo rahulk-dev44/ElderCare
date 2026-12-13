@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import api, { errorCode, errorMessage } from '../api';
 import Avatar from './Avatar';
 import { useToast } from './Toast';
@@ -66,10 +67,10 @@ export default function DoseCard({ dose, onChanged }) {
                   : <span className="badge badge-scheduled">{t('Scheduled')}</span>}
       </div>
 
-      <div className="resident-id-row" style={{ margin: '0.35rem 0 0.25rem' }}>
+      <Link to={`/caregiver/residents/${dose.resident_id}`} className="resident-id-row resident-link-inline" style={{ margin: '0.35rem 0 0.25rem' }}>
         <Avatar user={{ name: dose.resident_name, avatar_url: dose.resident_avatar_url }} size={38} />
         <h3 className="dose-resident" style={{ margin: 0 }}>{dose.resident_name}</h3>
-      </div>
+      </Link>
       <p className="dose-med">
         {medLabel(dose)}
         {dose.quantity_per_dose > 1 && ` (${dose.quantity_per_dose} units)`}

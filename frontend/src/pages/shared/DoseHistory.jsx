@@ -31,7 +31,9 @@ export default function DoseHistory() {
   const { t } = useLanguage();
   const { id } = useParams();
   const { user } = useAuth();
-  const base = user.role === 'manager' ? '/manager/residents' : '/doctor/residents';
+  const base = user.role === 'manager'
+    ? '/manager/residents'
+    : user.role === 'doctor' ? '/doctor/residents' : '/caregiver/residents';
 
   const [resident, setResident] = useState(null);
   const [from, setFrom] = useState(daysAgo(6));
@@ -192,7 +194,10 @@ export default function DoseHistory() {
                   <article key={d.id} className={`hist-item hist-${d.status}`}>
                     <div className="hist-top">
                       <span className="hist-time">{formatTime(d.scheduled_at)}</span>
-                      <span className={`badge badge-${d.status}`}>{STATUS_LABEL[d.status]}</span>
+                      <span>
+                        {d.is_prn ? <span className="tag" style={{ margin: '0 0.35rem 0 0' }}>{t('PRN')}</span> : null}
+                        <span className={`badge badge-${d.status}`}>{STATUS_LABEL[d.status]}</span>
+                      </span>
                     </div>
                     <p className="hist-med">{medLabel(d)}{d.quantity_per_dose > 1 ? ` (${d.quantity_per_dose} units)` : ''}</p>
                     {d.status === 'given' && (

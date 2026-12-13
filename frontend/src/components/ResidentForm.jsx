@@ -9,6 +9,8 @@ import '../pages/people.css';
 //   <ResidentForm initial={resident} onSubmit={save} onCancel={close} />            (edit)
 //   <ResidentForm caregivers={list} onSubmit={create} onCancel={close} />           (add: shows a caregiver picker)
 // onSubmit(payload) must return a promise; if it throws, the message is shown here.
+const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+
 export default function ResidentForm({ initial, caregivers, onSubmit, onCancel, submitLabel = 'Save' }) {
   const { t } = useLanguage();
   const [name, setName] = useState(initial?.name ?? '');
@@ -16,6 +18,10 @@ export default function ResidentForm({ initial, caregivers, onSubmit, onCancel, 
   const [details, setDetails] = useState(initial?.details ?? '');
   const [allergies, setAllergies] = useState(initial?.allergies ?? '');
   const [avatarUrl, setAvatarUrl] = useState(initial?.avatar_url ?? null);
+  const [bloodGroup, setBloodGroup] = useState(initial?.blood_group ?? '');
+  const [ecName, setEcName] = useState(initial?.emergency_contact_name ?? '');
+  const [ecRelation, setEcRelation] = useState(initial?.emergency_contact_relation ?? '');
+  const [ecPhone, setEcPhone] = useState(initial?.emergency_contact_phone ?? '');
   const [caregiverId, setCaregiverId] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -49,6 +55,10 @@ export default function ResidentForm({ initial, caregivers, onSubmit, onCancel, 
       details: details.trim() || null,
       allergies: allergies.trim() || null,
       avatar_url: avatarUrl,
+      blood_group: bloodGroup || null,
+      emergency_contact_name: ecName.trim() || null,
+      emergency_contact_relation: ecRelation.trim() || null,
+      emergency_contact_phone: ecPhone.trim() || null,
     };
     if (caregivers && caregiverId) payload.caregiver_id = Number(caregiverId);
     try {
@@ -109,6 +119,30 @@ export default function ResidentForm({ initial, caregivers, onSubmit, onCancel, 
           <input id="rf-allergies" value={allergies} maxLength={255} placeholder="Leave empty if none"
                  onChange={(e) => setAllergies(e.target.value)} />
           <p className="hint">Doctors and caregivers see this warning next to every medicine.</p>
+
+          <label htmlFor="rf-blood">{t('Blood group')} ({t('Optional')})</label>
+          <select id="rf-blood" value={bloodGroup} onChange={(e) => setBloodGroup(e.target.value)}>
+            <option value="">{t('Not set')}</option>
+            {BLOOD_GROUPS.map((bg) => <option key={bg} value={bg}>{bg}</option>)}
+          </select>
+
+          <p className="section-title profile-section">{t('Emergency contact')} ({t('Optional')})</p>
+          <label htmlFor="rf-ec-name">{t('Contact name')}</label>
+          <input id="rf-ec-name" value={ecName} maxLength={100} placeholder={t('e.g. Anand Devi')}
+                 onChange={(e) => setEcName(e.target.value)} />
+
+          <div className="two-col">
+            <div>
+              <label htmlFor="rf-ec-rel">{t('Relation')}</label>
+              <input id="rf-ec-rel" value={ecRelation} maxLength={50} placeholder={t('e.g. Son, Daughter')}
+                     onChange={(e) => setEcRelation(e.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="rf-ec-phone">{t('Phone number')}</label>
+              <input id="rf-ec-phone" type="tel" inputMode="tel" value={ecPhone} maxLength={20}
+                     placeholder="+919845111001" onChange={(e) => setEcPhone(e.target.value)} />
+            </div>
+          </div>
 
           {caregivers && (
             <>
