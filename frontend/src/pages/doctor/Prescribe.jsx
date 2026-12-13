@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
+import { useLanguage } from '../../language';
+import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
 import '../people.css';
 import '../medicine.css';
@@ -22,6 +24,7 @@ function allergyMatches(allergies, medicineName) {
 
 // Step 2: the prescription form for one resident (doctor only).
 export default function Prescribe() {
+  const { t } = useLanguage();
   const { residentId } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
@@ -85,12 +88,12 @@ export default function Prescribe() {
       </section>
     );
   }
-  if (!resident) return <p className="muted">Loading...</p>;
+  if (!resident) return <Loading />;
 
   return (
     <section>
       <Link className="back" to="/doctor/prescribe">&larr; Choose resident</Link>
-      <h2>Prescribe for {resident.name}</h2>
+      <h2>{t('Prescribe for {name}', { name: resident.name })}</h2>
       <p className="muted small">
         Age {resident.age} &middot; Caregiver: {resident.caregiver_name || 'Not assigned'}
       </p>

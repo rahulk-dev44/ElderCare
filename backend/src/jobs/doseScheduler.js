@@ -8,6 +8,7 @@
 const cron = require('node-cron');
 const pool = require('../config/db');
 const { isConfigured, sendMedicationAlert } = require('../services/whatsapp');
+const { getAlertSettings } = require('../services/settings');
 
 const CREATE_DOSES = `
   INSERT IGNORE INTO dose_logs (schedule_id, scheduled_at)
@@ -36,10 +37,12 @@ async function createDailyDoses({ onlyUpcoming = false, prescriptionId = null, c
 }
 
 async function markMissedDoses() {
+  // Manager-editable (Settings page); getAlertSettings clamps to a safe int.
+  const { missed_after_minutes } = await getAlertSettings();
   const [result] = await pool.query(
     `UPDATE dose_logs
         SET status = 'missed', note = COALESCE(note, 'Not given in time')
-      WHERE status = 'pending' AND scheduled_at < DATE_SUB(NOW(), INTERVAL 30 MINUTE)`);
+      WHERE status = 'pending' AND scheduled_at < DATE_SUB(NOW(), INTERVAL ${missed_after_minutes} MINUTE)`);
   return result.affectedRows;
 }
 
@@ -56,8 +59,9 @@ const ALERT_DETAILS = `
     JOIN residents r ON r.id = p.resident_id
     JOIN medicines m ON m.id = p.medicine_id`;
 
-async function queueDueAlerts() {
-  if (!isConfigured()) return 0;
+// Queue one alert per matching dose for opted-in caregivers.
+// `windowClause` is a trusted SQL fragment built from validated settings ints.
+async function queueAlerts(windowClause) {
   const [result] = await pool.query(
     `INSERT IGNORE INTO alert_logs (dose_id, caregiver_id, recipient_number)
        SELECT d.id, r.caregiver_id, u.whatsapp_number
@@ -67,7 +71,7 @@ async function queueDueAlerts() {
          JOIN residents r ON r.id = p.resident_id AND r.is_active = 1
          JOIN users u ON u.id = r.caregiver_id
         WHERE d.status = 'pending'
-          AND d.scheduled_at <= NOW()
+          AND ${windowClause}
           AND u.role = 'caregiver'
           AND u.is_active = 1
           AND u.whatsapp_opt_in = 1
@@ -77,9 +81,42 @@ async function queueDueAlerts() {
   return result.affectedRows;
 }
 
+// Mode 'before': queue doses whose reminder time (scheduled_at - lead) has passed.
+async function queueDueAlerts(leadMinutes = null) {
+  if (!isConfigured()) return 0;
+  const lead = Number.isInteger(leadMinutes) ? leadMinutes : (await getAlertSettings()).lead_minutes;
+  return queueAlerts(`d.scheduled_at <= DATE_ADD(NOW(), INTERVAL ${lead} MINUTE)`);
+}
+
+// Mode 'at_time': queue doses due in the next 12 hours (still pending and
+// not already counted as missed), for the daily clock-time reminder.
+async function queueUpcomingAlerts() {
+  if (!isConfigured()) return 0;
+  const { missed_after_minutes } = await getAlertSettings();
+  return queueAlerts(
+    `d.scheduled_at > DATE_SUB(NOW(), INTERVAL ${missed_after_minutes} MINUTE)
+     AND d.scheduled_at <= DATE_ADD(NOW(), INTERVAL 12 HOUR)`);
+}
+
+// True during the 5 minutes after today's reminder_time. The scheduler
+// ticks every minute, so a small window makes the daily send robust
+// (alert_logs uniqueness prevents any double-send within the window).
+function inReminderWindow(settings, now = new Date()) {
+  const [h, m] = String(settings.reminder_time || '19:30').split(':').map(Number);
+  const at = new Date(now);
+  at.setHours(h, m, 0, 0);
+  const diffMin = (now - at) / 60000;
+  return diffMin >= 0 && diffMin < 5;
+}
+
 async function dispatchDueAlerts() {
   if (!isConfigured()) return 0;
-  await queueDueAlerts();
+  const settings = await getAlertSettings();
+  if (settings.alert_mode === 'at_time') {
+    if (inReminderWindow(settings)) await queueUpcomingAlerts();
+  } else {
+    await queueDueAlerts(settings.lead_minutes);
+  }
   const [alerts] = await pool.query(
     `${ALERT_DETAILS}
       WHERE a.status IN ('queued', 'failed')
@@ -136,4 +173,4 @@ function start() {
   console.log('Dose scheduler started');
 }
 
-module.exports = { start, createDailyDoses, markMissedDoses, queueDueAlerts, dispatchDueAlerts };
+module.exports = { start, createDailyDoses, markMissedDoses, queueDueAlerts, queueUpcomingAlerts, inReminderWindow, dispatchDueAlerts };

@@ -34,6 +34,10 @@ CREATE TABLE users (
   whatsapp_number VARCHAR(20) NULL,
   whatsapp_opt_in TINYINT(1) NOT NULL DEFAULT 0,
   whatsapp_opted_in_at DATETIME NULL,
+  avatar_url TEXT NULL, -- profile picture: /avatars/*.jpg preset, https URL, or data:image upload
+  phone_number VARCHAR(20) NULL, -- contact phone (international format; may differ from WhatsApp)
+  address VARCHAR(255) NULL,
+  job_title VARCHAR(100) NULL, -- e.g. 'Senior Caregiver', 'General Physician' (role enum stays the permission level)
   created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -121,6 +125,21 @@ CREATE TABLE alert_logs (
   INDEX idx_alert_created (created_at)
 ) ENGINE=InnoDB;
 
+-- Editable timing settings (lead_minutes = remind this many minutes BEFORE
+-- the dose; missed_after_minutes = mark missed this long after). See
+-- migrations/004_alert_timing.sql and src/services/settings.js.
+CREATE TABLE settings (
+  setting_key VARCHAR(64) PRIMARY KEY,
+  value VARCHAR(255) NOT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+INSERT INTO settings (setting_key, value) VALUES
+  ('lead_minutes', '0'),
+  ('missed_after_minutes', '30'),
+  ('alert_mode', 'before'),
+  ('reminder_time', '19:30');
+
 CREATE TABLE health_reports (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   resident_id INT UNSIGNED NOT NULL,
@@ -138,11 +157,11 @@ CREATE TABLE health_reports (
 -- ---------------------------------------------------------------------
 
 -- Users (password for everyone: Password@123)
-INSERT INTO users (id, name, email, password_hash, role) VALUES
- (1, 'Anita Rao',      'manager@medcare.test',  '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'manager'),
- (2, 'Dr. Rahul Mehta','doctor@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'doctor'),
- (3, 'Priya Nair',     'priya@medcare.test',    '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver'),
- (4, 'Suresh Kumar',   'suresh@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver');
+INSERT INTO users (id, name, email, password_hash, role, avatar_url, phone_number, address, job_title) VALUES
+ (1, 'Anita Rao',      'manager@medcare.test',  '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'manager',   '/avatars/avatar-1.jpg', '+919845012345', '12 MG Road, Bengaluru, Karnataka 560001', 'Home Manager'),
+ (2, 'Dr. Rahul Mehta','doctor@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'doctor',    '/avatars/avatar-2.jpg', '+919845012346', '8 Clinic Road, Bengaluru, Karnataka 560002', 'General Physician'),
+ (3, 'Priya Nair',     'priya@medcare.test',    '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver', '/avatars/avatar-3.jpg', '+919342003250', '21 Lake View Layout, Bengaluru, Karnataka 560004', 'Senior Caregiver'),
+ (4, 'Suresh Kumar',   'suresh@medcare.test',   '$2b$10$oI051K0TyOjoMGLaQ.onXOxoF68IJio2MMG6kZRtBh2AVzZmTK5OW', 'caregiver', '/avatars/avatar-4.jpg', '+919845012348', '45 Temple Street, Bengaluru, Karnataka 560003', 'Caregiver');
 
 -- Residents (1-5 -> Priya, 6-10 -> Suresh; exactly 5 each = the maximum)
 INSERT INTO residents (id, name, age, details, allergies, caregiver_id) VALUES

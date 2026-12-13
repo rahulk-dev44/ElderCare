@@ -10,6 +10,7 @@ router.use('/doses', require('./doses'));
 router.use('/doses', require('./doseHistory'));
 router.use('/dashboard', require('./dashboard'));
 router.use('/alerts', require('./alerts'));
+router.use('/settings', require('./settings'));
 router.use('/whatsapp', require('./whatsapp'));
 
 // ---- Person B -------------------------------------------------------------

@@ -1,12 +1,16 @@
 import { useCallback, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import api, { errorMessage } from '../../api';
+import Loading from '../../components/Loading';
 import DoseCard from '../../components/DoseCard';
+import { useLanguage } from '../../language';
 import { formatTime, medLabel, useAutoRefresh } from '../../utils';
 
 const POLL_MS = 30000;
 const LABEL = { pending: 'Pending', given: 'Given', missed: 'Missed' };
 
 export default function Today() {
+  const { t } = useLanguage();
   const [doses, setDoses] = useState(null);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all');
@@ -29,42 +33,44 @@ export default function Today() {
   return (
     <section>
       <div className="page-head">
-        <h2>Today's medicines</h2>
-        <button className="btn-link" onClick={load}>Refresh</button>
+        <h2>{t("Today's medicines")}</h2>
+        <button className="btn btn-ghost btn-small btn-refresh" onClick={load}><RefreshCw size={16} aria-hidden="true" /> {t('Refresh')}</button>
       </div>
 
       {error && <div className="error-box" role="alert">{error}</div>}
-      {doses === null && !error && <p className="muted">Loading...</p>}
+      {doses === null && !error && <Loading />}
 
       {doses && (
         <>
           <div className="filters">
-            <button className={`chip ${filter === 'all' ? 'chip-on' : ''}`} onClick={() => setFilter('all')}>All {doses.length}</button>
+            <button className={`chip ${filter === 'all' ? 'chip-on' : ''}`} onClick={() => setFilter('all')}>{t('All')} {doses.length}</button>
             {Object.keys(LABEL).map((s) => (
               <button key={s} className={`chip ${filter === s ? 'chip-on' : ''}`} onClick={() => setFilter(s)}>
-                {LABEL[s]} {count(s)}
+                {t(LABEL[s])} {count(s)}
               </button>
             ))}
           </div>
 
-          {shown.length === 0 && <div className="empty"><p className="muted">No doses to show.</p></div>}
+          {shown.length === 0 && <div className="empty"><p className="muted">{t('No doses to show.')}</p></div>}
 
-          {shown.map((d) =>
-            d.status === 'pending' ? (
-              <DoseCard key={d.id} dose={d} onChanged={load} />
-            ) : (
-              <article key={d.id} className="dose dose-done">
-                <div className="dose-head">
-                  <span className="dose-time">{formatTime(d.scheduled_at)}</span>
-                  <span className={`badge badge-${d.status}`}>{LABEL[d.status]}</span>
-                </div>
-                <h3 className="dose-resident">{d.resident_name}</h3>
-                <p className="dose-med">{medLabel(d)}</p>
-                {d.status === 'given' && <p className="muted small">Given at {formatTime(d.given_at)}</p>}
-                {d.note && <p className="muted small">Note: {d.note}</p>}
-              </article>
-            )
-          )}
+          <div className="dose-list">
+            {shown.map((d) =>
+              d.status === 'pending' ? (
+                <DoseCard key={d.id} dose={d} onChanged={load} />
+              ) : (
+                <article key={d.id} className="dose dose-done">
+                  <div className="dose-head">
+                    <span className="dose-time">{formatTime(d.scheduled_at)}</span>
+                    <span className={`badge badge-${d.status}`}>{t(LABEL[d.status])}</span>
+                  </div>
+                  <h3 className="dose-resident">{d.resident_name}</h3>
+                  <p className="dose-med">{medLabel(d)}</p>
+                  {d.status === 'given' && <p className="muted small">{t('Given at {time}', { time: formatTime(d.given_at) })}</p>}
+                  {d.note && <p className="muted small">{t('Note: {note}', { note: d.note })}</p>}
+                </article>
+              )
+            )}
+          </div>
         </>
       )}
     </section>

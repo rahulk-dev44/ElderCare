@@ -3,7 +3,7 @@ import { useAuth } from './auth/AuthContext';
 import ProtectedRoute from './auth/ProtectedRoute';
 import Layout from './components/Layout';
 import { roleHome } from './nav';
-import Login from './pages/Login';
+import Landing from './pages/Landing';
 import Today from './pages/caregiver/Today';
 import ManagerDashboard from './pages/manager/Dashboard';
 import ManagerResidents from './pages/manager/Residents';
@@ -16,6 +16,7 @@ import PrescribePick from './pages/doctor/PrescribePick';
 import Prescribe from './pages/doctor/Prescribe';
 import ResidentDetail from './pages/shared/ResidentDetail';
 import MissedDoses from './pages/shared/MissedDoses';
+import ManagerSettings from './pages/manager/Settings';
 import DoseHistory from './pages/shared/DoseHistory';
 
 export default function App() {
@@ -23,8 +24,9 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/login" element={user ? <Navigate to={roleHome[user.role]} replace /> : <Login />} />
-      <Route path="/" element={<Navigate to={user ? roleHome[user.role] : '/login'} replace />} />
+      {/* Signed-out landing page (photos + features + sign-in form) */}
+      <Route path="/login" element={user ? <Navigate to={roleHome[user.role]} replace /> : <Landing />} />
+      <Route path="/" element={user ? <Navigate to={roleHome[user.role]} replace /> : <Landing />} />
 
       {/* Every page below is inside the Layout (top bar + tab bar) */}
       <Route element={<Layout />}>
@@ -40,6 +42,7 @@ export default function App() {
         <Route path="/manager/alerts" element={<ProtectedRoute roles={['manager']}><Alerts /></ProtectedRoute>} />
         <Route path="/manager/medicines" element={<ProtectedRoute roles={['manager']}><Inventory /></ProtectedRoute>} />
         <Route path="/manager/missed" element={<ProtectedRoute roles={['manager']}><MissedDoses /></ProtectedRoute>} />
+        <Route path="/manager/settings" element={<ProtectedRoute roles={['manager']}><ManagerSettings /></ProtectedRoute>} />
 
         {/* ---- Doctor ---- */}
         <Route path="/doctor" element={<ProtectedRoute roles={['doctor']}><DoctorHome /></ProtectedRoute>} />

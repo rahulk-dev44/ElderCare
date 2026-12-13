@@ -6,7 +6,7 @@ const { notFoundHandler, errorHandler } = require('./middleware/errorHandler');
 const app = express();
 
 app.use(cors({ origin: process.env.CORS_ORIGIN || 'http://localhost:5173' }));
-app.use(express.json());
+app.use(express.json({ limit: '300kb' })); // room for resized profile-photo uploads
 
 app.use('/api', routes);
 

@@ -1,5 +1,5 @@
 /* Person B's styles. Uses the colour variables from styles.css. */
-.card { background: #fff; border-radius: 14px; padding: 1rem; margin: 0.8rem 0; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+.card { background: var(--surface); border-radius: 14px; padding: 1rem; margin: 0.8rem 0; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
 .card h3 { font-size: 1.1rem; }
 .card-link { display: block; color: inherit; text-decoration: none; border-left: 6px solid var(--teal); }
 .card-link:hover, .card-link:focus-visible { background: #f9fffe; }
@@ -14,9 +14,9 @@
 .row-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.8rem; }
 .row-actions .btn { flex: 1; min-width: 120px; padding: 0.6rem 0.8rem; min-height: 44px; }
 .btn-small { padding: 0.5rem 0.9rem; min-height: 40px; font-size: 0.92rem; }
-.btn-outline { background: #fff; color: var(--teal); border: 2px solid var(--teal); }
-.btn-danger { background: #fff; color: var(--bad); border: 2px solid var(--bad); }
-.form-card { background: #fff; border-radius: 14px; padding: 1rem; margin: 0.8rem 0; border: 2px solid var(--teal-l); }
+.btn-outline { background: var(--surface); color: var(--teal); border: 2px solid var(--teal); }
+.btn-danger { background: var(--surface); color: var(--bad); border: 2px solid var(--bad); }
+.form-card { background: var(--surface); border-radius: 14px; padding: 1rem; margin: 0.8rem 0; border: 2px solid var(--teal-l); }
 .form-card h3 { margin-bottom: 0.2rem; }
 .form-card textarea { width: 100%; padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: 10px; font: inherit; min-height: 90px; resize: vertical; }
 .form-card textarea:focus { outline: 3px solid #5eead4; outline-offset: 1px; }

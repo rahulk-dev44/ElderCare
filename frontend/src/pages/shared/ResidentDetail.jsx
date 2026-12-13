@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
+import { useLanguage } from '../../language';
+import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../components/Toast';
 import ResidentForm from '../../components/ResidentForm';
@@ -19,6 +21,7 @@ function niceDate(d) {
 //   manager can: edit, change caregiver, deactivate
 //   doctor  can: add a health report
 export default function ResidentDetail() {
+  const { t } = useLanguage();
   const { id } = useParams();
   const { user } = useAuth();
   const toast = useToast();
@@ -97,7 +100,7 @@ export default function ResidentDetail() {
       </section>
     );
   }
-  if (!resident) return <p className="muted">Loading...</p>;
+  if (!resident) return <Loading />;
 
   return (
     <section>
@@ -134,7 +137,7 @@ export default function ResidentDetail() {
 
       {isManager && !editing && (
         <div className="card">
-          <h3>Change caregiver</h3>
+          <h3>{t('Change caregiver')}</h3>
           <div className="inline-select">
             <select value={newCaregiver} onChange={(e) => setNewCaregiver(e.target.value)} aria-label="Caregiver">
               <option value="" disabled>Choose a caregiver</option>
@@ -155,7 +158,7 @@ export default function ResidentDetail() {
       )}
 
       <div className="card">
-        <h3>Current medicines</h3>
+        <h3>{t('Current medicines')}</h3>
         {resident.prescriptions.length === 0 && <p className="muted">No active prescriptions.</p>}
         {resident.prescriptions.map((p) => (
           <div key={p.id} className="rx">
@@ -177,7 +180,7 @@ export default function ResidentDetail() {
       </div>
 
       <div className="card">
-        <h3>Health reports</h3>
+        <h3>{t('Health reports')}</h3>
         {isDoctor && <AddReport residentId={resident.id} onAdded={load} />}
         {reports.length === 0 && <p className="muted">No health reports yet.</p>}
         {reports.map((h) => (

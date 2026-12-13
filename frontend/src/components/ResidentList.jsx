@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../api';
+import Loading from './Loading';
 import { useToast } from './Toast';
 import ResidentForm from './ResidentForm';
+import { useLanguage } from '../language';
 import '../pages/people.css';
 
 // Searchable list of residents. Used by the manager and by the doctor.
 //   <ResidentList basePath="/manager/residents" canAdd />
 export default function ResidentList({ basePath, canAdd = false }) {
+  const { t } = useLanguage();
   const toast = useToast();
   const [residents, setResidents] = useState(null);
   const [search, setSearch] = useState('');
@@ -51,8 +54,8 @@ export default function ResidentList({ basePath, canAdd = false }) {
   return (
     <section>
       <div className="page-head">
-        <h2>Residents</h2>
-        {canAdd && !adding && <button className="btn btn-primary btn-small" onClick={openAddForm}>+ Add</button>}
+        <h2>{t('Residents')}</h2>
+        {canAdd && !adding && <button className="btn btn-primary btn-small" onClick={openAddForm}>+ {t('Add')}</button>}
       </div>
 
       {adding && (
@@ -60,29 +63,29 @@ export default function ResidentList({ basePath, canAdd = false }) {
                       onSubmit={createResident} onCancel={() => setAdding(false)} />
       )}
 
-      <input className="search" type="search" placeholder="Search by name" value={search}
-             onChange={(e) => setSearch(e.target.value)} aria-label="Search residents" />
+      <input className="search" type="search" placeholder={t('Search by name')} value={search}
+             onChange={(e) => setSearch(e.target.value)} aria-label={t('Search residents')} />
 
       {error && <div className="error-box" role="alert">{error}</div>}
-      {residents === null && !error && <p className="muted">Loading...</p>}
+      {residents === null && !error && <Loading />}
       {residents && residents.length === 0 && (
-        <div className="empty"><p className="muted">{search ? 'No residents match your search.' : 'No residents yet.'}</p></div>
+        <div className="empty"><p className="muted">{t(search ? 'No residents match your search.' : 'No residents yet.')}</p></div>
       )}
 
-      {residents && residents.map((r) => (
+      {residents && <div className="card-list">{residents.map((r) => (
         <Link key={r.id} to={`${basePath}/${r.id}`} className="card card-link">
           <div className="card-top">
             <div>
               <h3>{r.name}</h3>
-              <span className="muted small">Age {r.age}</span>
+              <span className="muted small">{t('Age {age}', { age: r.age })}</span>
             </div>
             {r.caregiver_name
-              ? <span className="tag">Caregiver: {r.caregiver_name}</span>
-              : <span className="tag tag-warn">No caregiver</span>}
+              ? <span className="tag">{t('Caregiver:')} {r.caregiver_name}</span>
+              : <span className="tag tag-warn">{t('No caregiver')}</span>}
           </div>
-          {r.allergies && <span className="tag tag-bad">Allergy: {r.allergies}</span>}
+          {r.allergies && <span className="tag tag-bad">{t('Allergy: {allergies}', { allergies: r.allergies })}</span>}
         </Link>
-      ))}
+      ))}</div>}
     </section>
   );
 }

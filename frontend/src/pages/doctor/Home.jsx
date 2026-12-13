@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
+import { useLanguage } from '../../language';
+import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { formatTime, medLabel } from '../../utils';
 import '../people.css';
@@ -13,6 +15,7 @@ function greeting() {
 
 // Doctor's landing page: numbers that matter, quick actions, latest missed doses.
 export default function DoctorHome() {
+  const { t } = useLanguage();
   const { user } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -24,7 +27,7 @@ export default function DoctorHome() {
   }, []);
 
   if (error) return <div className="error-box" role="alert">{error}</div>;
-  if (!data) return <p className="muted">Loading...</p>;
+  if (!data) return <Loading />;
 
   const low = data.medicines.filter((m) => m.is_low_stock);
   const expiring = data.medicines.filter((m) => m.expires_soon);
@@ -51,7 +54,7 @@ export default function DoctorHome() {
 
       {(low.length > 0 || expiring.length > 0 || noCaregiver > 0) && (
         <div className="card">
-          <h3>Needs attention</h3>
+          <h3>{t('Needs attention')}</h3>
           <ul className="attention-list">
             {low.map((m) => <li key={`l${m.id}`}><strong>{m.name}</strong> is low on stock ({m.stock} left). Tell the manager.</li>)}
             {expiring.map((m) => <li key={`e${m.id}`}><strong>{m.name}</strong> expires on {m.expiry_date}.</li>)}
@@ -62,7 +65,7 @@ export default function DoctorHome() {
 
       <div className="card">
         <div className="card-top">
-          <h3>Latest missed doses</h3>
+          <h3>{t('Latest missed doses')}</h3>
           <Link to="/doctor/missed" className="small">See all</Link>
         </div>
         {data.missed.length === 0 && <p className="muted">No missed doses in the last 7 days.</p>}

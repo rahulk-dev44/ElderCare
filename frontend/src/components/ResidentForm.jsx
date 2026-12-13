@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { errorMessage } from '../api';
+import { useLanguage } from '../language';
 import '../pages/people.css';
 
 // Form for adding OR editing a resident.
@@ -7,6 +8,7 @@ import '../pages/people.css';
 //   <ResidentForm caregivers={list} onSubmit={create} onCancel={close} />           (add: shows a caregiver picker)
 // onSubmit(payload) must return a promise; if it throws, the message is shown here.
 export default function ResidentForm({ initial, caregivers, onSubmit, onCancel, submitLabel = 'Save' }) {
+  const { t } = useLanguage();
   const [name, setName] = useState(initial?.name ?? '');
   const [age, setAge] = useState(initial?.age ?? '');
   const [details, setDetails] = useState(initial?.details ?? '');
@@ -36,7 +38,7 @@ export default function ResidentForm({ initial, caregivers, onSubmit, onCancel, 
 
   return (
     <form className="form-card" onSubmit={handleSubmit}>
-      <h3>{initial ? 'Edit resident' : 'Add resident'}</h3>
+      <h3>{t(initial ? 'Edit resident' : 'Add resident')}</h3>
 
       <label htmlFor="rf-name">Full name</label>
       <input id="rf-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} required />
