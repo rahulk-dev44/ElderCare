@@ -3,6 +3,7 @@ const express = require('express');
 const pool = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, forbidden, notFound, conflict, asyncHandler } = require('../utils/errors');
+const { optionalText } = require('../utils/validate');
 
 const router = express.Router();
 
@@ -10,16 +11,16 @@ const router = express.Router();
 const DOSE_SELECT = `
   SELECT d.id, d.scheduled_at, d.status, d.given_at, d.given_by, d.note,
          r.id AS resident_id, r.name AS resident_name, r.allergies, r.avatar_url AS resident_avatar_url,
-         m.name AS medicine_name, p.dosage, p.quantity_per_dose, p.instructions
+         m.name AS medicine_name, p.dosage, p.quantity_per_dose, p.instructions, p.is_prn
     FROM dose_logs d
-    JOIN schedules s     ON s.id = d.schedule_id
-    JOIN prescriptions p ON p.id = s.prescription_id
-    JOIN residents r     ON r.id = p.resident_id
-    JOIN medicines m     ON m.id = p.medicine_id`;
+    LEFT JOIN schedules s ON s.id = d.schedule_id
+    JOIN prescriptions p  ON p.id = COALESCE(s.prescription_id, d.prescription_id)
+    JOIN residents r      ON r.id = p.resident_id
+    JOIN medicines m      ON m.id = p.medicine_id`;
 
-function parseId(value) {
+function parseId(value, label = 'dose id') {
   const id = Number(value);
-  if (!Number.isInteger(id) || id < 1) throw badRequest('Invalid dose id');
+  if (!Number.isInteger(id) || id < 1) throw badRequest(`Invalid ${label}`);
   return id;
 }
 
@@ -64,6 +65,99 @@ router.get('/today', authenticate, requireRole('caregiver'), asyncHandler(async 
         AND d.scheduled_at <  DATE_ADD(CURDATE(), INTERVAL 1 DAY)
       ORDER BY d.scheduled_at, r.name`, [req.user.id]);
   res.json(rows);
+}));
+
+// GET /api/doses/prn  (caregiver)
+// Active PRN ("as-needed") prescriptions for the caregiver's residents, with today's count.
+router.get('/prn', authenticate, requireRole('caregiver'), asyncHandler(async (req, res) => {
+  const [rows] = await pool.query(
+    `SELECT p.id AS prescription_id, p.resident_id, r.name AS resident_name, r.allergies,
+            r.avatar_url AS resident_avatar_url, p.medicine_id, m.name AS medicine_name, m.unit, m.stock,
+            p.dosage, p.quantity_per_dose, p.instructions, p.max_daily_doses,
+            (SELECT COUNT(*) FROM dose_logs d
+              WHERE d.prescription_id = p.id AND d.status = 'given'
+                AND d.scheduled_at >= CURDATE() AND d.scheduled_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)) AS given_today,
+            (SELECT MAX(d.given_at) FROM dose_logs d
+              WHERE d.prescription_id = p.id AND d.status = 'given'
+                AND d.scheduled_at >= CURDATE() AND d.scheduled_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)) AS last_given_at
+       FROM prescriptions p
+       JOIN residents r ON r.id = p.resident_id
+       JOIN medicines m ON m.id = p.medicine_id
+      WHERE r.caregiver_id = ? AND r.is_active = 1
+        AND p.is_active = 1 AND p.is_prn = 1
+        AND p.start_date <= CURDATE()
+        AND (p.end_date IS NULL OR p.end_date >= CURDATE())
+      ORDER BY r.name, m.name`,
+    [req.user.id]);
+  res.json(rows.map((r) => ({ ...r, given_today: Number(r.given_today) })));
+}));
+
+// POST /api/doses/prn/:prescriptionId/give  (caregiver)
+// Record an as-needed dose right now in one transaction, enforcing max_daily_doses and stock.
+router.post('/prn/:prescriptionId/give', authenticate, requireRole('caregiver'), asyncHandler(async (req, res) => {
+  const prescriptionId = parseId(req.params.prescriptionId, 'prescription id');
+  const note = optionalText(req.body?.note, 255, 'note');
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [prescRows] = await conn.query(
+      `SELECT p.id, p.medicine_id, p.quantity_per_dose, p.is_prn, p.max_daily_doses, p.is_active,
+              p.start_date, p.end_date, r.caregiver_id, r.is_active AS resident_active,
+              CURDATE() AS today
+         FROM prescriptions p
+         JOIN residents r ON r.id = p.resident_id
+        WHERE p.id = ? FOR UPDATE`,
+      [prescriptionId]);
+    if (!prescRows.length) throw notFound('Prescription not found');
+    const p = prescRows[0];
+
+    if (p.caregiver_id !== req.user.id) throw forbidden('This resident is not assigned to you');
+    if (!p.is_prn) throw badRequest('This prescription is scheduled, not PRN');
+    if (!p.is_active || !p.resident_active) throw conflict('CONFLICT', 'This prescription is not active');
+    if (p.start_date > p.today || (p.end_date && p.end_date < p.today)) {
+      throw conflict('CONFLICT', 'This prescription is outside its active date range');
+    }
+
+    if (p.max_daily_doses !== null) {
+      const [[c]] = await conn.query(
+        `SELECT COUNT(*) AS n FROM dose_logs
+          WHERE prescription_id = ? AND status = 'given'
+            AND scheduled_at >= CURDATE() AND scheduled_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)`,
+        [prescriptionId]);
+      if (Number(c.n) >= p.max_daily_doses) {
+        throw conflict('PRN_LIMIT_REACHED', `Daily limit of ${p.max_daily_doses} dose(s) reached for today`);
+      }
+    }
+
+    const [meds] = await conn.query(
+      'SELECT id, name, stock, low_stock_limit FROM medicines WHERE id = ? FOR UPDATE', [p.medicine_id]);
+    const med = meds[0];
+    if (med.stock < p.quantity_per_dose) {
+      throw conflict('STOCK_EMPTY', `Not enough ${med.name} in stock`);
+    }
+
+    const [inserted] = await conn.query(
+      `INSERT INTO dose_logs (schedule_id, prescription_id, scheduled_at, status, given_at, given_by, note)
+       VALUES (NULL, ?, NOW(), 'given', NOW(), ?, ?)`,
+      [prescriptionId, req.user.id, note]);
+    await conn.query('UPDATE medicines SET stock = stock - ? WHERE id = ?', [p.quantity_per_dose, med.id]);
+
+    const [dose] = await conn.query(`${DOSE_SELECT} WHERE d.id = ?`, [inserted.insertId]);
+    await conn.commit();
+
+    const newStock = med.stock - p.quantity_per_dose;
+    res.status(201).json({
+      dose: dose[0],
+      medicine: { id: med.id, name: med.name, stock: newStock, is_low_stock: newStock <= med.low_stock_limit },
+    });
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
 }));
 
 // PUT /api/doses/:id/give  (caregiver): ONE transaction, see API.md

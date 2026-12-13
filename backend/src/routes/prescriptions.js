@@ -11,7 +11,7 @@ const router = express.Router();
 const PRESC_SELECT = `
   SELECT p.id, p.resident_id, r.name AS resident_name, p.medicine_id, m.name AS medicine_name,
          p.doctor_id, u.name AS doctor_name, p.dosage, p.quantity_per_dose, p.instructions,
-         p.start_date, p.end_date, p.is_active
+         p.is_prn, p.max_daily_doses, p.start_date, p.end_date, p.is_active
     FROM prescriptions p
     JOIN residents r ON r.id = p.resident_id
     JOIN medicines m ON m.id = p.medicine_id
@@ -31,6 +31,7 @@ async function withTimes(conn, rows) {
     medicine_id: r.medicine_id, medicine_name: r.medicine_name,
     doctor_id: r.doctor_id, doctor_name: r.doctor_name,
     dosage: r.dosage, quantity_per_dose: r.quantity_per_dose, instructions: r.instructions,
+    is_prn: !!r.is_prn, max_daily_doses: r.max_daily_doses ?? null,
     start_date: r.start_date, end_date: r.end_date,
     times: byId[r.id] || [], is_active: !!r.is_active,
   }));
@@ -108,6 +109,20 @@ router.post('/', authenticate, requireRole('doctor'), asyncHandler(async (req, r
     }
   }
   const instructions = optionalText(b.instructions, 255, 'instructions');
+  const isPrn = Boolean(b.is_prn);
+  if (b.is_prn !== undefined && typeof b.is_prn !== 'boolean') {
+    throw badRequest('is_prn must be true or false');
+  }
+
+  let maxDailyDoses = null;
+  if (isPrn) {
+    const rawMax = b.max_daily_doses === undefined || b.max_daily_doses === null || b.max_daily_doses === ''
+      ? 3 : Number(b.max_daily_doses);
+    if (typeof b.max_daily_doses === 'boolean' || !Number.isInteger(rawMax) || rawMax < 1 || rawMax > 12) {
+      throw badRequest('max_daily_doses must be a whole number from 1 to 12');
+    }
+    maxDailyDoses = rawMax;
+  }
 
   if (!isValidDate(b.start_date)) throw badRequest('start_date is required and must be a real date (YYYY-MM-DD)');
   let endDate = null;
@@ -116,7 +131,7 @@ router.post('/', authenticate, requireRole('doctor'), asyncHandler(async (req, r
     if (b.end_date < b.start_date) throw badRequest('end_date must not be before start_date');
     endDate = b.end_date;
   }
-  const times = parseTimes(b.times);
+  const times = isPrn ? [] : parseTimes(b.times);
 
   const prescription = await withTransaction(async (conn) => {
     // Lock the resident row so two doctors cannot add the same medicine at the same moment
@@ -144,15 +159,19 @@ router.post('/', authenticate, requireRole('doctor'), asyncHandler(async (req, r
     // doctor_id comes from the token, never from the request body
     const [result] = await conn.query(
       `INSERT INTO prescriptions
-         (resident_id, medicine_id, doctor_id, dosage, quantity_per_dose, instructions, start_date, end_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [residentId, medicineId, req.user.id, dosage, quantity, instructions, b.start_date, endDate]);
+         (resident_id, medicine_id, doctor_id, dosage, quantity_per_dose, instructions,
+          is_prn, max_daily_doses, start_date, end_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [residentId, medicineId, req.user.id, dosage, quantity, instructions,
+        isPrn ? 1 : 0, maxDailyDoses, b.start_date, endDate]);
 
-    await conn.query('INSERT INTO schedules (prescription_id, time_of_day) VALUES ?',
-      [times.map((t) => [result.insertId, `${t}:00`])]);
+    if (!isPrn) {
+      await conn.query('INSERT INTO schedules (prescription_id, time_of_day) VALUES ?',
+        [times.map((t) => [result.insertId, `${t}:00`])]);
 
-    // Generate today's upcoming dose_logs immediately instead of waiting for the 5-minute cron
-    await createDailyDoses({ onlyUpcoming: true, prescriptionId: result.insertId, conn });
+      // Generate today's upcoming dose_logs immediately instead of waiting for the 5-minute cron
+      await createDailyDoses({ onlyUpcoming: true, prescriptionId: result.insertId, conn });
+    }
 
     return loadPrescription(conn, result.insertId);
   });
