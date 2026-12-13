@@ -6,6 +6,7 @@ const pool = require('../config/db');
 const { authenticate } = require('../middleware/auth');
 const { badRequest, forbidden, notFound, asyncHandler } = require('../utils/errors');
 const { isValidDate, parseId } = require('../utils/validate');
+const { canCaregiverAccessResident } = require('../utils/caregiverAccess');
 
 const router = express.Router();
 const DEFAULT_DAYS = 7;   // when from / to are not given: the last 7 days
@@ -35,7 +36,7 @@ router.get('/history', authenticate, asyncHandler(async (req, res) => {
 
   const [residents] = await pool.query('SELECT id, caregiver_id FROM residents WHERE id = ?', [residentId]);
   if (!residents.length) throw notFound('Resident not found');
-  if (req.user.role === 'caregiver' && residents[0].caregiver_id !== req.user.id) {
+  if (req.user.role === 'caregiver' && !(await canCaregiverAccessResident(pool, residents[0].caregiver_id, req.user.id))) {
     throw forbidden('This resident is not assigned to you');
   }
 

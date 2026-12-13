@@ -4,6 +4,7 @@ const pool = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, forbidden, notFound, asyncHandler } = require('../utils/errors');
 const { parseId, optionalText } = require('../utils/validate');
+const { canCaregiverAccessResident } = require('../utils/caregiverAccess');
 
 const router = express.Router();
 
@@ -35,7 +36,7 @@ router.get('/', authenticate, asyncHandler(async (req, res) => {
 
   const [residents] = await pool.query('SELECT id, caregiver_id FROM residents WHERE id = ?', [residentId]);
   if (!residents.length) throw notFound('Resident not found');
-  if (req.user.role === 'caregiver' && residents[0].caregiver_id !== req.user.id) {
+  if (req.user.role === 'caregiver' && !(await canCaregiverAccessResident(pool, residents[0].caregiver_id, req.user.id))) {
     throw forbidden('This resident is not assigned to you');
   }
 
@@ -75,7 +76,7 @@ router.post('/', authenticate, requireRole('doctor', 'caregiver'), asyncHandler(
   const [residents] = await pool.query('SELECT id, caregiver_id, is_active FROM residents WHERE id = ?', [residentId]);
   if (!residents.length) throw notFound('Resident not found');
   if (!residents[0].is_active) throw badRequest('This resident is not active');
-  if (req.user.role === 'caregiver' && residents[0].caregiver_id !== req.user.id) {
+  if (req.user.role === 'caregiver' && !(await canCaregiverAccessResident(pool, residents[0].caregiver_id, req.user.id))) {
     throw forbidden('This resident is not assigned to you');
   }
 
