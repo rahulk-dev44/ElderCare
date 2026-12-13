@@ -59,12 +59,14 @@ export default function Layout() {
         </nav>
         <div className="sidebar-foot">
           <ProfileMenu variant="up" showLabel />
-          <ThemeToggle />
-          <button className="icon-btn" onClick={logout} aria-label={t('Log out')} title={t('Log out')}>
-            <LogOut size={19} aria-hidden="true" />
-          </button>
+          <div className="sidebar-controls">
+            <ThemeToggle />
+            <button className="icon-btn" onClick={logout} aria-label={t('Log out')} title={t('Log out')}>
+              <LogOut size={19} aria-hidden="true" />
+            </button>
+            <LanguageSelect />
+          </div>
         </div>
-        <LanguageSelect />
       </aside>
 
       {/* Mobile top bar (hidden on desktop) */}

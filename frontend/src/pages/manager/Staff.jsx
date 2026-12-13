@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Camera } from 'lucide-react';
 import api, { errorMessage } from '../../api';
 import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
@@ -112,7 +113,7 @@ export default function Staff() {
                 <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingPhoto(null)}>{t('Cancel')}</button>
               </span>
             ) : (
-              <button type="button" className="btn btn-outline btn-small" onClick={() => setEditingPhoto(u.id)}>{t('Change photo')}</button>
+              <button type="button" className="btn btn-outline btn-small btn-refresh" onClick={() => setEditingPhoto(u.id)}><Camera size={16} aria-hidden="true" /> {t('Change photo')}</button>
             )}
           </div>
           {u.role === 'caregiver' && (
