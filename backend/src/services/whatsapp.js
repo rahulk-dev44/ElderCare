@@ -26,13 +26,15 @@ function templatePayload(alert) {
       language: { code: process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'en' },
       components: [{
         type: 'body',
+        // The medication_due template uses NAMED parameters ({{caregiver_name}}, ...).
+        // Meta rejects parameter values sent without parameter_name (#100).
         parameters: [
-          { type: 'text', text: clean(alert.caregiver_name) },
-          { type: 'text', text: clean(alert.resident_name) },
-          { type: 'text', text: `${clean(alert.medicine_name)} · ${clean(alert.dosage)} · ${alert.quantity_per_dose || 1} ${clean(alert.unit, 'unit')}` },
-          { type: 'text', text: formatScheduledAt(alert.scheduled_at) },
-          { type: 'text', text: `Instructions: ${clean(alert.instructions)}; Allergies: ${clean(alert.allergies)}; Care details: ${clean(alert.resident_details)}` },
-          { type: 'text', text: `${baseUrl}/caregiver/today` },
+          { type: 'text', parameter_name: 'caregiver_name', text: clean(alert.caregiver_name) },
+          { type: 'text', parameter_name: 'resident_name', text: clean(alert.resident_name) },
+          { type: 'text', parameter_name: 'medicine_details', text: `${clean(alert.medicine_name)} · ${clean(alert.dosage)} · ${alert.quantity_per_dose || 1} ${clean(alert.unit, 'unit')}` },
+          { type: 'text', parameter_name: 'scheduled_time', text: formatScheduledAt(alert.scheduled_at) },
+          { type: 'text', parameter_name: 'care_context', text: `Instructions: ${clean(alert.instructions)}; Allergies: ${clean(alert.allergies)}; Care details: ${clean(alert.resident_details)}` },
+          { type: 'text', parameter_name: 'app_url', text: `${baseUrl}/caregiver/today` },
         ],
       }],
     },
@@ -51,7 +53,11 @@ async function sendMedicationAlert(alert) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const message = data.error?.message || `WhatsApp API returned ${response.status}`;
+    // Keep Meta's error code + details: alert_logs.last_error is the only
+    // diagnostic surface, and the bare message ("Invalid parameter") is useless.
+    const code = data.error?.code ? `(#${data.error.code}) ` : '';
+    const details = data.error?.error_data?.details ? `: ${data.error.error_data.details}` : '';
+    const message = `${code}${data.error?.message || `WhatsApp API returned ${response.status}`}${details}`;
     throw new Error(message.slice(0, 500));
   }
   return data.messages?.[0]?.id || null;
