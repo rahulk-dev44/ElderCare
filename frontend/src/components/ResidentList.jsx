@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Camera } from 'lucide-react';
 import api, { errorMessage } from '../api';
 import Avatar from './Avatar';
 import Loading from './Loading';
 import { useToast } from './Toast';
 import ResidentForm from './ResidentForm';
-import ResidentPhotoModal from './ResidentPhotoModal';
 import { useLanguage } from '../language';
 import '../pages/people.css';
 
@@ -19,7 +17,6 @@ export default function ResidentList({ basePath, canAdd = false }) {
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
-  const [photoTarget, setPhotoTarget] = useState(null);
   const [caregivers, setCaregivers] = useState([]);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -78,60 +75,24 @@ export default function ResidentList({ basePath, canAdd = false }) {
 
       {residents && (
         <div className="card-list">
-          {residents.map((r) => {
-            const cardBody = (
-              <>
-                <div className="card-top">
-                  <div className="resident-id-row">
-                    <Avatar user={r} size={46} />
-                    <div className="resident-id-text">
-                      <h3>{r.name}</h3>
-                      <span className="muted small">{t('Age {age}', { age: r.age })}</span>
-                    </div>
+          {residents.map((r) => (
+            <Link key={r.id} to={`${basePath}/${r.id}`} className="card card-link">
+              <div className="card-top">
+                <div className="resident-id-row">
+                  <Avatar user={r} size={46} />
+                  <div className="resident-id-text">
+                    <h3>{r.name}</h3>
+                    <span className="muted small">{t('Age {age}', { age: r.age })}</span>
                   </div>
-                  {r.caregiver_name
-                    ? <span className="tag">{t('Caregiver:')} {r.caregiver_name}</span>
-                    : <span className="tag tag-warn">{t('No caregiver')}</span>}
                 </div>
-                {r.allergies && <span className="tag tag-bad">{t('Allergy: {allergies}', { allergies: r.allergies })}</span>}
-              </>
-            );
-
-            if (!canAdd) {
-              return (
-                <Link key={r.id} to={`${basePath}/${r.id}`} className="card card-link">
-                  {cardBody}
-                </Link>
-              );
-            }
-
-            return (
-              <article key={r.id} className="card resident-card">
-                <Link to={`${basePath}/${r.id}`} className="resident-card-link">
-                  {cardBody}
-                </Link>
-                <div className="resident-card-actions">
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-small resident-photo-btn"
-                    onClick={() => setPhotoTarget(r)}
-                  >
-                    <Camera size={15} aria-hidden="true" />
-                    {r.avatar_url ? t('Update photo') : t('Add photo')}
-                  </button>
-                </div>
-              </article>
-            );
-          })}
+                {r.caregiver_name
+                  ? <span className="tag">{t('Caregiver:')} {r.caregiver_name}</span>
+                  : <span className="tag tag-warn">{t('No caregiver')}</span>}
+              </div>
+              {r.allergies && <span className="tag tag-bad">{t('Allergy: {allergies}', { allergies: r.allergies })}</span>}
+            </Link>
+          ))}
         </div>
-      )}
-
-      {canAdd && photoTarget && (
-        <ResidentPhotoModal
-          resident={photoTarget}
-          onClose={() => setPhotoTarget(null)}
-          onSaved={() => { setPhotoTarget(null); setReloadKey((k) => k + 1); }}
-        />
       )}
     </section>
   );
