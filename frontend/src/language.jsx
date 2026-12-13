@@ -200,6 +200,18 @@ const translations = {
   'Optional': ['वैकल्पिक', 'ಐಚ್ಛಿಕ'],
   'Senior Caregiver': ['वरिष्ठ देखभालकर्ता', 'ಹಿರಿಯ ಆರೈಕೆದಾರರು'],
   'e.g. Senior Caregiver': ['जैसे वरिष्ठ देखभालकर्ता', 'ಉದಾ. ಹಿರಿಯ ಆರೈಕೆದಾರರು'],
+  'Settings': ['सेटिंग्स', 'ಸೆಟ್ಟಿಂಗ್‌ಗಳು'],
+  'Alert timing': ['अलर्ट समय', 'ಎಚ್ಚರಿಕೆ ಸಮಯ'],
+  'WhatsApp reminder timing': ['WhatsApp रिमाइंडर समय', 'WhatsApp ಜ್ಞಾಪನೆ ಸಮಯ'],
+  'Minutes before dose': ['खुराक से मिनट पहले', 'ಡೋಸ್‌ಗೆ ನಿಮಿಷ ಮೊದಲು'],
+  'Send the WhatsApp reminder this many minutes before the dose time. 0 means exactly at the dose time.': ['खुराक के समय से इतने मिनट पहले WhatsApp रिमाइंडर भेजें। 0 का अर्थ है ठीक खुराक के समय पर।', 'ಡೋಸ್ ಸಮಯಕ್ಕಿಂತ ಇಷ್ಟು ನಿಮಿಷ ಮೊದಲು WhatsApp ಜ್ಞಾಪನೆಯನ್ನು ಕಳುಹಿಸಿ. 0 ಎಂದರೆ ಸರಿಯಾಗಿ ಡೋಸ್ ಸಮಯಕ್ಕೆ.'],
+  'At dose time': ['खुराक के समय पर', 'ಡೋಸ್ ಸಮಯಕ್ಕೆ'],
+  '{minutes} min': ['{minutes} मिनट', '{minutes} ನಿಮಿಷ'],
+  'Mark as missed after': ['इसके बाद छूटी हुई चिह्नित करें', 'ಇದರ ನಂತರ ತಪ್ಪಿದಂತೆ ಗುರುತಿಸಿ'],
+  'Minutes after the dose time if not given.': ['यदि खुराक न दी जाए तो खुराक समय के इतने मिनट बाद।', 'ಡೋಸ್ ನೀಡದಿದ್ದರೆ ಡೋಸ್ ಸಮಯದ ನಂತರ ಇಷ್ಟು ನಿಮಿಷ.'],
+  'Example: an 8:00 AM dose reminds at {reminder} and is marked missed if not given by {missedBy}.': ['उदाहरण: सुबह 8:00 बजे की खुराक का रिमाइंडर {reminder} पर आएगा और यदि न दी जाए तो {missedBy} तक छूटी हुई चिह्नित होगी।', 'ಉದಾಹರಣೆ: ಬೆಳಿಗ್ಗೆ 8:00 ಡೋಸ್‌ಗೆ {reminder} ಕ್ಕೆ ಜ್ಞಾಪನೆ ಬರುತ್ತದೆ ಮತ್ತು ನೀಡದಿದ್ದರೆ {missedBy} ಹೊತ್ತಿಗೆ ತಪ್ಪಿದಂತೆ ಗುರುತಾಗುತ್ತದೆ.'],
+  'Save settings': ['सेटिंग्स सहेजें', 'ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಿ'],
+  'Settings saved': ['सेटिंग्स सहेजी गईं', 'ಸೆಟ್ಟಿಂಗ್‌ಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ'],
 };
 
 const Language = createContext(null);

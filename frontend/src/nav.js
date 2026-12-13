@@ -19,6 +19,7 @@ export const navByRole = {
     { to: '/manager/alerts', label: 'Alerts', icon: 'alerts' },
     { to: '/manager/medicines', label: 'Medicines', icon: 'medicines' },
     { to: '/manager/missed', label: 'Missed', icon: 'missed' },
+    { to: '/manager/settings', label: 'Settings', icon: 'settings' },
   ],
   doctor: [
     { to: '/doctor', label: 'Home', icon: 'home' },

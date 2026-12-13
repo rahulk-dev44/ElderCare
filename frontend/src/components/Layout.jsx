@@ -1,7 +1,7 @@
 import { NavLink, Navigate, Outlet } from 'react-router-dom';
 import {
   CalendarCheck, ClipboardPlus, Home, LayoutDashboard, LogOut,
-  MessageCircle, Pill, TriangleAlert, UserCog, Users,
+  MessageCircle, Pill, Settings as SettingsIcon, TriangleAlert, UserCog, Users,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
 import { LanguageSelect, useLanguage } from '../language';
@@ -18,6 +18,7 @@ const ICONS = {
   alerts: MessageCircle,
   medicines: Pill,
   missed: TriangleAlert,
+  settings: SettingsIcon,
   home: Home,
   prescribe: ClipboardPlus,
 };

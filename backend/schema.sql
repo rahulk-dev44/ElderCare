@@ -125,6 +125,19 @@ CREATE TABLE alert_logs (
   INDEX idx_alert_created (created_at)
 ) ENGINE=InnoDB;
 
+-- Editable timing settings (lead_minutes = remind this many minutes BEFORE
+-- the dose; missed_after_minutes = mark missed this long after). See
+-- migrations/004_alert_timing.sql and src/services/settings.js.
+CREATE TABLE settings (
+  setting_key VARCHAR(64) PRIMARY KEY,
+  value VARCHAR(255) NOT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB;
+
+INSERT INTO settings (setting_key, value) VALUES
+  ('lead_minutes', '0'),
+  ('missed_after_minutes', '30');
+
 CREATE TABLE health_reports (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   resident_id INT UNSIGNED NOT NULL,

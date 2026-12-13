@@ -16,6 +16,7 @@ import PrescribePick from './pages/doctor/PrescribePick';
 import Prescribe from './pages/doctor/Prescribe';
 import ResidentDetail from './pages/shared/ResidentDetail';
 import MissedDoses from './pages/shared/MissedDoses';
+import ManagerSettings from './pages/manager/Settings';
 import DoseHistory from './pages/shared/DoseHistory';
 
 export default function App() {
@@ -41,6 +42,7 @@ export default function App() {
         <Route path="/manager/alerts" element={<ProtectedRoute roles={['manager']}><Alerts /></ProtectedRoute>} />
         <Route path="/manager/medicines" element={<ProtectedRoute roles={['manager']}><Inventory /></ProtectedRoute>} />
         <Route path="/manager/missed" element={<ProtectedRoute roles={['manager']}><MissedDoses /></ProtectedRoute>} />
+        <Route path="/manager/settings" element={<ProtectedRoute roles={['manager']}><ManagerSettings /></ProtectedRoute>} />
 
         {/* ---- Doctor ---- */}
         <Route path="/doctor" element={<ProtectedRoute roles={['doctor']}><DoctorHome /></ProtectedRoute>} />
