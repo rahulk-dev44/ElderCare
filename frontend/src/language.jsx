@@ -180,6 +180,7 @@ const translations = {
   'Photo updated': ['फ़ोटो अपडेट हुई', 'ಫೋಟೋ ನವೀಕರಿಸಲಾಗಿದೆ'],
   'Photo removed': ['फ़ोटो हटाई गई', 'ಫೋಟೋ ತೆಗೆಯಲಾಗಿದೆ'],
   'Saving…': ['सहेज रहे हैं…', 'ಉಳಿಸಲಾಗುತ್ತಿದೆ…'],
+  'Photo:': ['फ़ोटो:', 'ಫೋಟೋ:'],
 };
 
 const Language = createContext(null);

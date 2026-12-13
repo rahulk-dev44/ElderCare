@@ -3,7 +3,7 @@ import api, { errorMessage } from '../../api';
 import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
 import { useLanguage } from '../../language';
-import Avatar from '../../components/Avatar';
+import Avatar, { STOCK_AVATARS } from '../../components/Avatar';
 import '../people.css';
 
 // Manager: list of doctors and caregivers, add staff, deactivate / reactivate.
@@ -15,6 +15,7 @@ export default function Staff() {
   const [filter, setFilter] = useState('all');
   const [adding, setAdding] = useState(false);
   const [editingWhatsApp, setEditingWhatsApp] = useState(null);
+  const [editingPhoto, setEditingPhoto] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -37,6 +38,17 @@ export default function Staff() {
       load();
     } catch (err) {
       toast(errorMessage(err), 'error'); // e.g. "Reassign their residents first"
+    }
+  }
+
+  async function savePhoto(user, avatar_url) {
+    try {
+      await api.patch(`/users/${user.id}`, { avatar_url });
+      toast(t('Photo updated'));
+      setEditingPhoto(null);
+      load();
+    } catch (err) {
+      toast(errorMessage(err), 'error');
     }
   }
 
@@ -87,6 +99,21 @@ export default function Staff() {
               <span className="tag" style={{ textTransform: 'capitalize' }}>{u.role}</span>
               {!u.is_active && <span className="tag tag-muted">Inactive</span>}
             </div>
+          </div>
+          <div className="whatsapp-summary">
+            <span><strong>{t('Photo:')}</strong></span>
+            {editingPhoto === u.id ? (
+              <span className="staff-presets">
+                {STOCK_AVATARS.map((src) => (
+                  <button key={src} type="button" className={`preset-btn${u.avatar_url === src ? ' preset-selected' : ''}`} onClick={() => savePhoto(u, src)} aria-label={t('Stock photos')} aria-pressed={u.avatar_url === src}>
+                    <img src={src} alt="" width={36} height={36} />
+                  </button>
+                ))}
+                <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditingPhoto(null)}>{t('Cancel')}</button>
+              </span>
+            ) : (
+              <button type="button" className="btn btn-outline btn-small" onClick={() => setEditingPhoto(u.id)}>{t('Change photo')}</button>
+            )}
           </div>
           {u.role === 'caregiver' && (
             <>

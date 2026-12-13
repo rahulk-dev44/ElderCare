@@ -1,3 +1,7 @@
+// Stock preset photos (frontend/public/avatars/). The first four are also
+// the seeded defaults for the existing users (backend migration 002).
+export const STOCK_AVATARS = [1, 2, 3, 4, 5, 6].map((n) => `/avatars/avatar-${n}.jpg`);
+
 // A user's profile picture: the photo (user.avatar_url) when set,
 // otherwise a circle with their initials. Used in the sidebar, top bar,
 // profile popup and the manager's staff list.

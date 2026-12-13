@@ -3,7 +3,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const pool = require('../config/db');
 const { authenticate } = require('../middleware/auth');
-const { badRequest, unauthorized, asyncHandler } = require('../utils/errors');
+const { badRequest, unauthorized, forbidden, asyncHandler } = require('../utils/errors');
 
 const router = express.Router();
 
@@ -51,10 +51,11 @@ router.get('/me', authenticate, (req, res) => {
   res.json(req.user); // { id, name, email, role, avatar_url, ... }, set by authenticate
 });
 
-// PATCH /api/auth/me/avatar   (any logged-in role, own profile only)
+// PATCH /api/auth/me/avatar   (manager only — caregivers/doctors are read-only)
 // body: { avatar_url } — a preset path (/avatars/avatar-1.jpg), an https URL,
 // or a resized data:image upload from the profile popup. null/empty clears it.
 router.patch('/me/avatar', authenticate, asyncHandler(async (req, res) => {
+  if (req.user.role !== 'manager') throw forbidden('Only managers can change profile photos');
   const raw = req.body.avatar_url;
   let value = null;
   if (raw !== null && raw !== undefined && raw !== '') {

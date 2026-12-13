@@ -99,6 +99,18 @@ router.patch('/:id', asyncHandler(async (req, res) => {
     }
     sets.push('is_active = ?'); vals.push(req.body.is_active ? 1 : 0);
   }
+  if (req.body.avatar_url !== undefined) {
+    const raw = req.body.avatar_url;
+    if (raw === null || raw === '') {
+      sets.push('avatar_url = ?'); vals.push(null);
+    } else {
+      if (typeof raw !== 'string' || raw.length > 250000) throw badRequest('avatar_url is too large');
+      if (!/^(\/|https?:\/\/|data:image\/(png|jpeg|jpg|webp);base64,)/.test(raw)) {
+        throw badRequest('avatar_url must be an image path, URL or uploaded image');
+      }
+      sets.push('avatar_url = ?'); vals.push(raw);
+    }
+  }
   if (req.body.whatsapp_number !== undefined || req.body.whatsapp_opt_in !== undefined) {
     if (user.role !== 'caregiver') throw badRequest('WhatsApp settings are only available for caregivers');
   }

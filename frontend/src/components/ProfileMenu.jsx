@@ -3,12 +3,8 @@ import { Camera, LogOut, X } from 'lucide-react';
 import api, { errorMessage } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { useLanguage } from '../language';
-import Avatar from './Avatar';
+import Avatar, { STOCK_AVATARS } from './Avatar';
 import { useToast } from './Toast';
-
-// Stock preset photos (frontend/public/avatars/). The first four are also
-// the seeded defaults for the existing users (see backend migration 002).
-const STOCK_AVATARS = [1, 2, 3, 4, 5, 6].map((n) => `/avatars/avatar-${n}.jpg`);
 const LOCALES = { en: 'en-IN', hi: 'hi-IN', kn: 'kn-IN' };
 
 // Resize an uploaded image to a small square JPEG data URL (256px) so it
@@ -57,6 +53,7 @@ export default function ProfileMenu({ variant = 'down', showLabel = false }) {
   }, [open]);
 
   const roleLabel = t(user.role.charAt(0).toUpperCase() + user.role.slice(1));
+  const canChangePhoto = user.role === 'manager'; // only managers may change photos
 
   async function saveAvatar(avatar_url) {
     setBusy(true);
@@ -138,6 +135,8 @@ export default function ProfileMenu({ variant = 'down', showLabel = false }) {
             )}
           </dl>
 
+          {canChangePhoto && (
+          <>
           <p className="section-title profile-section">{t('Change photo')}</p>
           <div className="profile-presets">
             {STOCK_AVATARS.map((src) => (
@@ -165,6 +164,8 @@ export default function ProfileMenu({ variant = 'down', showLabel = false }) {
             )}
           </div>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={onUpload} />
+          </>
+          )}
 
           <button type="button" className="btn btn-outline btn-block profile-logout" onClick={logout}>
             <LogOut size={17} aria-hidden="true" /> {t('Log out')}
