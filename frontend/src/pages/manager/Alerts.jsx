@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import api, { errorMessage } from '../../api';
+import Avatar from '../../components/Avatar';
 import Loading from '../../components/Loading';
 import { useLanguage } from '../../language';
 import '../people.css';
@@ -38,9 +39,12 @@ export default function Alerts() {
       {alerts?.map((alert) => (
         <article className="card alert-card" key={alert.id}>
           <div className="card-top">
-            <div>
-              <h3>{alert.resident_name}</h3>
-              <p className="muted">{alert.medicine_name} · {alert.scheduled_at}</p>
+            <div className="resident-id-row">
+              <Avatar user={{ name: alert.resident_name, avatar_url: alert.resident_avatar_url }} size={38} />
+              <div>
+                <h3>{alert.resident_name}</h3>
+                <p className="muted">{alert.medicine_name} · {alert.scheduled_at}</p>
+              </div>
             </div>
             <span className={`tag alert-${alert.status}`}>{t(LABELS[alert.status] || alert.status)}</span>
           </div>

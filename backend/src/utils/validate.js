@@ -32,4 +32,16 @@ function optionalText(value, max, label) {
   return t === '' ? null : t;
 }
 
-module.exports = { isValidDate, isEmail, str, parseId, optionalText };
+// Optional image reference: null / '' -> null, otherwise site-relative path, https URL, or resized data URL
+function validAvatarUrl(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw !== 'string' || raw.length > 250000) {
+    throw badRequest('avatar_url is too large');
+  }
+  if (!/^(\/|https?:\/\/|data:image\/(png|jpeg|jpg|webp);base64,)/.test(raw)) {
+    throw badRequest('avatar_url must be an image path, URL or uploaded image');
+  }
+  return raw;
+}
+
+module.exports = { isValidDate, isEmail, str, parseId, optionalText, validAvatarUrl };

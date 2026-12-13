@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FileDown } from 'lucide-react';
+import { Camera, FileDown } from 'lucide-react';
 import api, { errorMessage } from '../../api';
 import { useLanguage } from '../../language';
+import Avatar from '../../components/Avatar';
 import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../components/Toast';
 import ResidentForm from '../../components/ResidentForm';
+import ResidentPhotoModal from '../../components/ResidentPhotoModal';
 import StopPrescriptionButton from '../../components/StopPrescriptionButton';
 import { medLabel } from '../../utils';
 import '../people.css';
@@ -35,6 +37,7 @@ export default function ResidentDetail() {
   const [reports, setReports] = useState([]);
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [caregivers, setCaregivers] = useState([]);
   const [newCaregiver, setNewCaregiver] = useState('');
   const [downloading, setDownloading] = useState(false);
@@ -143,42 +146,63 @@ export default function ResidentDetail() {
     <section>
       <Link className="back" to={backPath}>&larr; Residents</Link>
 
-      {editing ? (
+      {editing && (
         <ResidentForm initial={resident} submitLabel="Save changes" onSubmit={saveEdit} onCancel={() => setEditing(false)} />
-      ) : (
-        <div className="card">
-          <div className="card-top">
-            <h2>{resident.name}</h2>
-            {!resident.is_active && <span className="tag tag-muted">Inactive</span>}
+      )}
+
+      <div className="card">
+        <div className="card-top">
+          <div className="resident-id-row">
+            <Avatar user={resident} size={56} />
+            <div className="resident-id-text">
+              <h2>{resident.name}</h2>
+              {!resident.is_active && <span className="tag tag-muted">Inactive</span>}
+            </div>
           </div>
-          <p className="kv"><span>Age:</span> {resident.age}</p>
-          <p className="kv"><span>Caregiver:</span> {resident.caregiver_name || 'Not assigned'}</p>
-          {resident.details && <p className="kv"><span>Details:</span> {resident.details}</p>}
-          {resident.allergies && <div className="allergy-box">Allergy: {resident.allergies}</div>}
-
-          {isManager && (
-            <div className="row-actions">
-              <button className="btn btn-outline btn-small" onClick={() => setEditing(true)}>Edit</button>
-              {resident.is_active
-                ? <button className="btn btn-danger btn-small" onClick={() => setActive(false)}>Deactivate</button>
-                : <button className="btn btn-outline btn-small" onClick={() => setActive(true)}>Reactivate</button>}
-            </div>
-          )}
-
-          {isDoctor && (
-            <div className="row-actions">
-              <button
-                className="btn btn-primary btn-small"
-                onClick={downloadHealthReport}
-                disabled={downloading}
-                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem' }}
-              >
-                <FileDown size={18} aria-hidden="true" />
-                {downloading ? t('Generating PDF…') : t('Get health report (PDF)')}
-              </button>
-            </div>
-          )}
         </div>
+        <p className="kv"><span>Age:</span> {resident.age}</p>
+        <p className="kv"><span>Caregiver:</span> {resident.caregiver_name || 'Not assigned'}</p>
+        {resident.details && <p className="kv"><span>Details:</span> {resident.details}</p>}
+        {resident.allergies && <div className="allergy-box">Allergy: {resident.allergies}</div>}
+
+        {isManager && (
+          <div className="row-actions">
+            <button className="btn btn-outline btn-small" onClick={() => setEditing(true)}>{t('Edit')}</button>
+            <button
+              type="button"
+              className="btn btn-outline btn-small resident-photo-btn"
+              onClick={() => setPhotoOpen(true)}
+            >
+              <Camera size={15} aria-hidden="true" />
+              {resident.avatar_url ? t('Update photo') : t('Add photo')}
+            </button>
+            {resident.is_active
+              ? <button className="btn btn-danger btn-small" onClick={() => setActive(false)}>Deactivate</button>
+              : <button className="btn btn-outline btn-small" onClick={() => setActive(true)}>Reactivate</button>}
+          </div>
+        )}
+
+        {isDoctor && (
+          <div className="row-actions">
+            <button
+              className="btn btn-primary btn-small"
+              onClick={downloadHealthReport}
+              disabled={downloading}
+              style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem' }}
+            >
+              <FileDown size={18} aria-hidden="true" />
+              {downloading ? t('Generating PDF…') : t('Get health report (PDF)')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {isManager && photoOpen && (
+        <ResidentPhotoModal
+          resident={resident}
+          onClose={() => setPhotoOpen(false)}
+          onSaved={() => { setPhotoOpen(false); load(); }}
+        />
       )}
 
       {!editing && (

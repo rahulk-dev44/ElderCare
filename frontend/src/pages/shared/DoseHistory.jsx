@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
 import { useLanguage } from '../../language';
+import Avatar from '../../components/Avatar';
 import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { formatTime, medLabel, parseDbDate } from '../../utils';
@@ -115,7 +116,12 @@ export default function DoseHistory() {
         <h2>{t('Dose history')}</h2>
         <button className="btn btn-outline btn-small" onClick={downloadCsv} disabled={shown.length === 0}>Download CSV</button>
       </div>
-      {resident && <p className="muted" style={{ marginTop: 0 }}>{resident.name}, age {resident.age}</p>}
+      {resident && (
+        <div className="resident-id-row" style={{ margin: '0.2rem 0 0.4rem' }}>
+          <Avatar user={resident} size={40} />
+          <p className="muted" style={{ margin: 0 }}>{resident.name}, age {resident.age}</p>
+        </div>
+      )}
       {resident?.allergies && <div className="allergy-box">Allergy: {resident.allergies}</div>}
 
       <div className="filters" style={{ marginTop: '0.6rem' }}>

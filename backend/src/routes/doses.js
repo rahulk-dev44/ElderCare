@@ -9,7 +9,7 @@ const router = express.Router();
 // The "dose object" from API.md. Works with the pool or with a transaction connection.
 const DOSE_SELECT = `
   SELECT d.id, d.scheduled_at, d.status, d.given_at, d.given_by, d.note,
-         r.id AS resident_id, r.name AS resident_name, r.allergies,
+         r.id AS resident_id, r.name AS resident_name, r.allergies, r.avatar_url AS resident_avatar_url,
          m.name AS medicine_name, p.dosage, p.quantity_per_dose, p.instructions
     FROM dose_logs d
     JOIN schedules s     ON s.id = d.schedule_id

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
 import { useLanguage } from '../../language';
+import Avatar from '../../components/Avatar';
 import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { formatTime, medLabel } from '../../utils';
@@ -71,8 +72,13 @@ export default function DoctorHome() {
         {data.missed.length === 0 && <p className="muted">No missed doses in the last 7 days.</p>}
         {data.missed.slice(0, 5).map((d) => (
           <div key={d.id} className="rx">
-            <strong>{d.resident_name}</strong> <span className="muted small">&middot; {d.scheduled_at.slice(0, 10)} {formatTime(d.scheduled_at)}</span>
-            <div className="small">{medLabel(d)}</div>
+            <div className="resident-id-row">
+              <Avatar user={{ name: d.resident_name, avatar_url: d.resident_avatar_url }} size={32} />
+              <div>
+                <strong>{d.resident_name}</strong> <span className="muted small">&middot; {d.scheduled_at.slice(0, 10)} {formatTime(d.scheduled_at)}</span>
+                <div className="small">{medLabel(d)}</div>
+              </div>
+            </div>
             {d.note && <div className="muted small">{d.note}</div>}
           </div>
         ))}

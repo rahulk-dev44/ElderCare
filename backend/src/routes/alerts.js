@@ -11,7 +11,7 @@ router.get('/', authenticate, requireRole('manager'), asyncHandler(async (req, r
     `SELECT a.id, a.dose_id, a.caregiver_id, u.name AS caregiver_name,
             a.recipient_number, a.status, a.provider_message_id, a.attempts,
             a.last_error, a.sent_at, a.delivered_at, a.created_at,
-            d.scheduled_at, r.name AS resident_name, m.name AS medicine_name
+            d.scheduled_at, r.name AS resident_name, r.avatar_url AS resident_avatar_url, m.name AS medicine_name
        FROM alert_logs a
        JOIN users u ON u.id = a.caregiver_id
        JOIN dose_logs d ON d.id = a.dose_id

@@ -4,19 +4,19 @@ const express = require('express');
 const pool = require('../config/db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, forbidden, notFound, conflict, asyncHandler } = require('../utils/errors');
-const { str, parseId, optionalText } = require('../utils/validate');
+const { str, parseId, optionalText, validAvatarUrl } = require('../utils/validate');
 const { buildHealthReportPdf } = require('../services/healthReportPdf');
 
 const router = express.Router();
 const MAX_RESIDENTS_PER_CAREGIVER = 5;
 
 const RESIDENT_SELECT = `
-  SELECT r.id, r.name, r.age, r.details, r.allergies, r.caregiver_id,
+  SELECT r.id, r.name, r.age, r.details, r.allergies, r.avatar_url, r.caregiver_id,
          u.name AS caregiver_name, r.is_active
     FROM residents r
     LEFT JOIN users u ON u.id = r.caregiver_id`;
 
-const toResident = (row) => ({ ...row, is_active: !!row.is_active });
+const toResident = (row) => ({ ...row, avatar_url: row.avatar_url || null, is_active: !!row.is_active });
 
 // Run fn(conn) inside a transaction: commit if it works, roll back if it throws
 async function withTransaction(fn) {
@@ -126,14 +126,15 @@ router.post('/', authenticate, requireRole('manager'), asyncHandler(async (req, 
   const age = validAge(req.body.age);
   const details = optionalText(req.body.details, 2000, 'details');
   const allergies = optionalText(req.body.allergies, 255, 'allergies');
+  const avatarUrl = req.body.avatar_url !== undefined ? validAvatarUrl(req.body.avatar_url) : null;
   const caregiverId = req.body.caregiver_id === undefined || req.body.caregiver_id === null
     ? null : parseId(req.body.caregiver_id, 'caregiver_id');
 
   const resident = await withTransaction(async (conn) => {
     if (caregiverId) await assertCaregiverHasRoom(conn, caregiverId, null);
     const [result] = await conn.query(
-      'INSERT INTO residents (name, age, details, allergies, caregiver_id) VALUES (?, ?, ?, ?, ?)',
-      [name, age, details, allergies, caregiverId]);
+      'INSERT INTO residents (name, age, details, allergies, avatar_url, caregiver_id) VALUES (?, ?, ?, ?, ?, ?)',
+      [name, age, details, allergies, avatarUrl, caregiverId]);
     return loadResident(conn, result.insertId);
   });
   res.status(201).json(resident);
@@ -149,6 +150,7 @@ router.patch('/:id', authenticate, requireRole('manager'), asyncHandler(async (r
   if (req.body.age !== undefined) { sets.push('age = ?'); vals.push(validAge(req.body.age)); }
   if (req.body.details !== undefined) { sets.push('details = ?'); vals.push(optionalText(req.body.details, 2000, 'details')); }
   if (req.body.allergies !== undefined) { sets.push('allergies = ?'); vals.push(optionalText(req.body.allergies, 255, 'allergies')); }
+  if (req.body.avatar_url !== undefined) { sets.push('avatar_url = ?'); vals.push(validAvatarUrl(req.body.avatar_url)); }
   if (req.body.is_active !== undefined) {
     if (typeof req.body.is_active !== 'boolean') throw badRequest('is_active must be true or false');
     sets.push('is_active = ?'); vals.push(req.body.is_active ? 1 : 0);

@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import api, { errorMessage } from '../../api';
+import Avatar from '../../components/Avatar';
 import Loading from '../../components/Loading';
 import DoseCard from '../../components/DoseCard';
 import { useLanguage } from '../../language';
@@ -63,7 +64,10 @@ export default function Today() {
                     <span className="dose-time">{formatTime(d.scheduled_at)}</span>
                     <span className={`badge badge-${d.status}`}>{t(LABEL[d.status])}</span>
                   </div>
-                  <h3 className="dose-resident">{d.resident_name}</h3>
+                  <div className="resident-id-row" style={{ margin: '0.35rem 0 0.25rem' }}>
+                    <Avatar user={{ name: d.resident_name, avatar_url: d.resident_avatar_url }} size={36} />
+                    <h3 className="dose-resident" style={{ margin: 0 }}>{d.resident_name}</h3>
+                  </div>
                   <p className="dose-med">{medLabel(d)}</p>
                   {d.status === 'given' && <p className="muted small">{t('Given at {time}', { time: formatTime(d.given_at) })}</p>}
                   {d.note && <p className="muted small">{t('Note: {note}', { note: d.note })}</p>}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api, { errorMessage } from '../../api';
 import { useLanguage } from '../../language';
+import Avatar from '../../components/Avatar';
 import Loading from '../../components/Loading';
 import { useToast } from '../../components/Toast';
 import '../people.css';
@@ -93,10 +94,15 @@ export default function Prescribe() {
   return (
     <section>
       <Link className="back" to="/doctor/prescribe">&larr; Choose resident</Link>
-      <h2>{t('Prescribe for {name}', { name: resident.name })}</h2>
-      <p className="muted small">
-        Age {resident.age} &middot; Caregiver: {resident.caregiver_name || 'Not assigned'}
-      </p>
+      <div className="resident-id-row" style={{ marginBottom: '0.4rem' }}>
+        <Avatar user={resident} size={46} />
+        <div>
+          <h2>{t('Prescribe for {name}', { name: resident.name })}</h2>
+          <p className="muted small" style={{ margin: 0 }}>
+            Age {resident.age} &middot; Caregiver: {resident.caregiver_name || 'Not assigned'}
+          </p>
+        </div>
+      </div>
       {resident.allergies && <div className="allergy-box">Allergy: {resident.allergies}</div>}
 
       {resident.prescriptions.length > 0 && (

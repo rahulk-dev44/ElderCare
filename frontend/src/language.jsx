@@ -220,6 +220,12 @@ const translations = {
   'Get health report (PDF)': ['स्वास्थ्य रिपोर्ट डाउनलोड करें (PDF)', 'ಆರೋಗ್ಯ ವರದಿ ಪಡೆಯಿರಿ (PDF)'],
   'Generating PDF…': ['PDF बन रही है…', 'PDF ತಯಾರಾಗುತ್ತಿದೆ…'],
   'Health report downloaded': ['स्वास्थ्य रिपोर्ट डाउनलोड हो गई', 'ಆರೋಗ್ಯ ವರದಿ ಡೌನ್‌ಲೋಡ್ ಆಗಿದೆ'],
+  'Resident photo': ['निवासी की फ़ोटो', 'ನಿವಾಸಿಯ ಫೋಟೋ'],
+  'Upload photo': ['फ़ोटो अपलोड करें', 'ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ'],
+  'Save photo': ['फ़ोटो सहेजें', 'ಫೋಟೋ ಉಳಿಸಿ'],
+  'Add photo': ['फ़ोटो जोड़ें', 'ಫೋಟೋ ಸೇರಿಸಿ'],
+  'Update photo': ['फ़ोटो अपडेट करें', 'ಫೋಟೋ ನವೀಕರಿಸಿ'],
+  'Shown alongside the resident name in lists.': ['सूचियों में निवासी के नाम के साथ दिखाया जाता है।', 'ಪಟ್ಟಿಗಳಲ್ಲಿ ನಿವಾಸಿಯ ಹೆಸರಿನ ಪಕ್ಕದಲ್ಲಿ ತೋರಿಸಲಾಗುತ್ತದೆ.'],
 };
 
 const Language = createContext(null);

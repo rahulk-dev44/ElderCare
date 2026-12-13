@@ -47,6 +47,7 @@ CREATE TABLE residents (
   age          TINYINT UNSIGNED NOT NULL,
   details      TEXT NULL,
   allergies    VARCHAR(255) NULL,
+  avatar_url   TEXT NULL, -- resident photo: /avatars/*.jpg, https URL, or data:image upload
   caregiver_id INT UNSIGNED NULL,
   is_active    TINYINT(1) NOT NULL DEFAULT 1,
   created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
