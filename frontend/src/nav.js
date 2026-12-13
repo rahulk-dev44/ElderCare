@@ -12,6 +12,7 @@ export const navByRole = {
   caregiver: [
     { to: '/caregiver/today', label: 'Today', icon: 'today' },
     { to: '/caregiver/residents', label: 'Residents', icon: 'residents' },
+    { to: '/caregiver/handoff', label: 'Handoff', icon: 'handoff' },
   ],
   manager: [
     { to: '/manager', label: 'Dashboard', icon: 'dashboard' },
@@ -20,6 +21,7 @@ export const navByRole = {
     { to: '/manager/alerts', label: 'Alerts', icon: 'alerts' },
     { to: '/manager/medicines', label: 'Medicines', icon: 'medicines' },
     { to: '/manager/missed', label: 'Missed', icon: 'missed' },
+    { to: '/manager/handoff', label: 'Handoff', icon: 'handoff' },
     { to: '/manager/settings', label: 'Settings', icon: 'settings' },
   ],
   doctor: [
@@ -27,5 +29,6 @@ export const navByRole = {
     { to: '/doctor/residents', label: 'Residents', icon: 'residents' },
     { to: '/doctor/prescribe', label: 'Prescribe', icon: 'prescribe' },
     { to: '/doctor/missed', label: 'Missed', icon: 'missed' },
+    { to: '/doctor/handoff', label: 'Handoff', icon: 'handoff' },
   ],
 };

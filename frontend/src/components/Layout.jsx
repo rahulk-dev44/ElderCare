@@ -1,6 +1,6 @@
 import { NavLink, Navigate, Outlet } from 'react-router-dom';
 import {
-  CalendarCheck, ClipboardPlus, Home, LayoutDashboard, LogOut,
+  CalendarCheck, ClipboardList, ClipboardPlus, Home, LayoutDashboard, LogOut,
   MessageCircle, Pill, Settings as SettingsIcon, TriangleAlert, UserCog, Users,
 } from 'lucide-react';
 import { useAuth } from '../auth/AuthContext';
@@ -21,6 +21,7 @@ const ICONS = {
   settings: SettingsIcon,
   home: Home,
   prescribe: ClipboardPlus,
+  handoff: ClipboardList,
 };
 
 // Page frame, responsive:

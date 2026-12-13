@@ -5,6 +5,7 @@ import Avatar from './Avatar';
 import Loading from './Loading';
 import { useToast } from './Toast';
 import ResidentForm from './ResidentForm';
+import ReassignCaregiversModal from './ReassignCaregiversModal';
 import { useLanguage } from '../language';
 import '../pages/people.css';
 
@@ -17,6 +18,7 @@ export default function ResidentList({ basePath, canAdd = false }) {
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
   const [adding, setAdding] = useState(false);
+  const [reassigning, setReassigning] = useState(false);
   const [caregivers, setCaregivers] = useState([]);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -45,6 +47,16 @@ export default function ResidentList({ basePath, canAdd = false }) {
     }
   }
 
+  async function openReassignModal() {
+    try {
+      const res = await api.get('/users', { params: { role: 'caregiver' } });
+      setCaregivers(res.data.filter((c) => c.is_active));
+      setReassigning(true);
+    } catch (err) {
+      toast(errorMessage(err), 'error');
+    }
+  }
+
   async function createResident(payload) {
     await api.post('/residents', payload); // errors are shown by the form
     toast(`${payload.name} was added`);
@@ -56,12 +68,30 @@ export default function ResidentList({ basePath, canAdd = false }) {
     <section>
       <div className="page-head">
         <h2>{t('Residents')}</h2>
-        {canAdd && !adding && <button className="btn btn-primary btn-small" onClick={openAddForm}>+ {t('Add')}</button>}
+        {canAdd && !adding && (
+          <div style={{ display: 'flex', gap: '0.5rem' }}>
+            {residents && residents.length > 0 && (
+              <button type="button" className="btn btn-outline btn-small" onClick={openReassignModal}>
+                {t('Reassign')}
+              </button>
+            )}
+            <button className="btn btn-primary btn-small" onClick={openAddForm}>+ {t('Add')}</button>
+          </div>
+        )}
       </div>
 
       {adding && (
         <ResidentForm caregivers={caregivers} submitLabel="Add resident"
                       onSubmit={createResident} onCancel={() => setAdding(false)} />
+      )}
+
+      {canAdd && reassigning && residents && (
+        <ReassignCaregiversModal
+          residents={residents}
+          caregivers={caregivers}
+          onClose={() => setReassigning(false)}
+          onSaved={() => { setReassigning(false); setReloadKey((k) => k + 1); }}
+        />
       )}
 
       <input className="search" type="search" placeholder={t('Search by name')} value={search}
@@ -89,7 +119,14 @@ export default function ResidentList({ basePath, canAdd = false }) {
                   ? <span className="tag">{t('Caregiver:')} {r.caregiver_name}</span>
                   : <span className="tag tag-warn">{t('No caregiver')}</span>}
               </div>
-              {r.allergies && <span className="tag tag-bad">{t('Allergy: {allergies}', { allergies: r.allergies })}</span>}
+              <div>
+                {r.allergies && <span className="tag tag-bad">{t('Allergy: {allergies}', { allergies: r.allergies })}</span>}
+                {r.adherence_7d?.pct !== null && r.adherence_7d?.pct !== undefined && (
+                  <span className={`tag ${r.adherence_7d.pct >= 80 ? 'tag-good' : r.adherence_7d.pct >= 60 ? 'tag-warn' : 'tag-bad'}`}>
+                    {r.adherence_7d.pct}% adherence (7d)
+                  </span>
+                )}
+              </div>
             </Link>
           ))}
         </div>
