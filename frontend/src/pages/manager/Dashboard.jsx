@@ -39,6 +39,11 @@ export default function ManagerDashboard() {
         <Tile label={t('Pending')} value={d.pending} />
         <Tile label={t('Missed')} value={d.missed} tone={d.missed ? 'bad' : undefined} />
       </div>
+      {d.held > 0 && (
+        <p className="muted small" style={{ margin: '0.45rem 0 0' }}>
+          {t('{count} dose(s) clinically held today (excluded from missed count).', { count: d.held })}
+        </p>
+      )}
       <p style={{ margin: '0.7rem 0 0' }}><Link to="/manager/missed" style={{ color: 'var(--teal)', fontWeight: 600 }}>{t('View the missed-dose log →')}</Link></p>
 
       <h3 className="section-title">{t('Home')}</h3>

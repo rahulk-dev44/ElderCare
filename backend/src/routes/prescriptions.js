@@ -5,6 +5,7 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const { badRequest, forbidden, notFound, conflict, asyncHandler } = require('../utils/errors');
 const { isValidDate, parseId, optionalText } = require('../utils/validate');
 const { findAllergyMatches, findDrugInteractions } = require('../utils/drugSafety');
+const { VITAL_TYPES, suggestHighAlertDefaults } = require('../utils/clinicalSafety');
 const { createDailyDoses } = require('../jobs/doseScheduler');
 
 const router = express.Router();
@@ -12,7 +13,8 @@ const router = express.Router();
 const PRESC_SELECT = `
   SELECT p.id, p.resident_id, r.name AS resident_name, p.medicine_id, m.name AS medicine_name,
          p.doctor_id, u.name AS doctor_name, p.dosage, p.quantity_per_dose, p.instructions,
-         p.is_prn, p.max_daily_doses, p.hold_rule, p.frequency_type, p.days_of_week, p.interval_days,
+         p.is_prn, p.max_daily_doses, p.hold_rule, p.is_high_alert, p.pre_dose_vital_type, p.requires_witness,
+         p.frequency_type, p.days_of_week, p.interval_days,
          p.start_date, p.end_date, p.is_active
     FROM prescriptions p
     JOIN residents r ON r.id = p.resident_id
@@ -35,6 +37,9 @@ async function withTimes(conn, rows) {
     dosage: r.dosage, quantity_per_dose: r.quantity_per_dose, instructions: r.instructions,
     is_prn: !!r.is_prn, max_daily_doses: r.max_daily_doses ?? null,
     hold_rule: r.hold_rule ?? null,
+    is_high_alert: !!r.is_high_alert,
+    pre_dose_vital_type: r.pre_dose_vital_type || 'none',
+    requires_witness: !!r.requires_witness,
     frequency_type: r.frequency_type || 'daily',
     days_of_week: r.days_of_week ? String(r.days_of_week).split(',').map(Number) : [],
     interval_days: r.interval_days ?? null,
@@ -129,8 +134,10 @@ router.get('/safety-check', authenticate, requireRole('doctor'), asyncHandler(as
   if (!medRows.length) throw notFound('Medicine not found');
 
   const safety = await computeSafetyWarnings(pool, resRows[0], medRows[0]);
+  const suggestions = suggestHighAlertDefaults(medRows[0].name);
   res.json({
     ...safety,
+    ...suggestions,
     is_expired: !!medRows[0].is_expired,
     expiry_date: medRows[0].expiry_date,
   });
@@ -174,6 +181,18 @@ router.post('/', authenticate, requireRole('doctor'), asyncHandler(async (req, r
   }
   const instructions = optionalText(b.instructions, 255, 'instructions');
   const holdRule = optionalText(b.hold_rule, 255, 'hold_rule');
+  const isHighAlert = Boolean(b.is_high_alert);
+  if (b.is_high_alert !== undefined && typeof b.is_high_alert !== 'boolean') {
+    throw badRequest('is_high_alert must be true or false');
+  }
+  const preDoseVitalType = b.pre_dose_vital_type || 'none';
+  if (!VITAL_TYPES.has(preDoseVitalType)) {
+    throw badRequest('pre_dose_vital_type must be none, bp, blood_sugar, pulse, spo2, or temperature');
+  }
+  const requiresWitness = Boolean(b.requires_witness);
+  if (b.requires_witness !== undefined && typeof b.requires_witness !== 'boolean') {
+    throw badRequest('requires_witness must be true or false');
+  }
   const isPrn = Boolean(b.is_prn);
   if (b.is_prn !== undefined && typeof b.is_prn !== 'boolean') {
     throw badRequest('is_prn must be true or false');
@@ -238,11 +257,13 @@ router.post('/', authenticate, requireRole('doctor'), asyncHandler(async (req, r
     const [result] = await conn.query(
       `INSERT INTO prescriptions
          (resident_id, medicine_id, doctor_id, dosage, quantity_per_dose, instructions,
-          is_prn, max_daily_doses, hold_rule, frequency_type, days_of_week, interval_days,
+          is_prn, max_daily_doses, hold_rule, is_high_alert, pre_dose_vital_type, requires_witness,
+          frequency_type, days_of_week, interval_days,
           start_date, end_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [residentId, medicineId, req.user.id, dosage, quantity, instructions,
         isPrn ? 1 : 0, maxDailyDoses, holdRule,
+        isHighAlert ? 1 : 0, preDoseVitalType, requiresWitness ? 1 : 0,
         freq.frequency_type, freq.days_of_week, freq.interval_days,
         b.start_date, endDate]);
 
@@ -295,6 +316,23 @@ router.patch('/:id', authenticate, requireRole('doctor'), asyncHandler(async (re
     if (b.hold_rule !== undefined) {
       sets.push('hold_rule = ?');
       vals.push(optionalText(b.hold_rule, 255, 'hold_rule'));
+    }
+    if (b.is_high_alert !== undefined) {
+      if (typeof b.is_high_alert !== 'boolean') throw badRequest('is_high_alert must be true or false');
+      sets.push('is_high_alert = ?');
+      vals.push(b.is_high_alert ? 1 : 0);
+    }
+    if (b.pre_dose_vital_type !== undefined) {
+      if (!VITAL_TYPES.has(b.pre_dose_vital_type)) {
+        throw badRequest('pre_dose_vital_type must be none, bp, blood_sugar, pulse, spo2, or temperature');
+      }
+      sets.push('pre_dose_vital_type = ?');
+      vals.push(b.pre_dose_vital_type);
+    }
+    if (b.requires_witness !== undefined) {
+      if (typeof b.requires_witness !== 'boolean') throw badRequest('requires_witness must be true or false');
+      sets.push('requires_witness = ?');
+      vals.push(b.requires_witness ? 1 : 0);
     }
     if (b.frequency_type !== undefined) {
       if (cur.is_prn) throw badRequest('PRN prescriptions do not have frequency schedules');
@@ -429,6 +467,12 @@ router.post('/:id/renew', authenticate, requireRole('doctor'), asyncHandler(asyn
     const holdRule = b.hold_rule !== undefined
       ? optionalText(b.hold_rule, 255, 'hold_rule')
       : old.hold_rule;
+    const isHighAlert = b.is_high_alert !== undefined ? Boolean(b.is_high_alert) : old.is_high_alert;
+    const preDoseVitalType = b.pre_dose_vital_type !== undefined ? b.pre_dose_vital_type : (old.pre_dose_vital_type || 'none');
+    if (!VITAL_TYPES.has(preDoseVitalType)) {
+      throw badRequest('pre_dose_vital_type must be none, bp, blood_sugar, pulse, spo2, or temperature');
+    }
+    const requiresWitness = b.requires_witness !== undefined ? Boolean(b.requires_witness) : old.requires_witness;
     const freq = old.is_prn
       ? { frequency_type: 'daily', days_of_week: null, interval_days: null }
       : (b.frequency_type !== undefined
@@ -446,11 +490,13 @@ router.post('/:id/renew', authenticate, requireRole('doctor'), asyncHandler(asyn
     const [result] = await conn.query(
       `INSERT INTO prescriptions
          (resident_id, medicine_id, doctor_id, dosage, quantity_per_dose, instructions,
-          is_prn, max_daily_doses, hold_rule, frequency_type, days_of_week, interval_days,
+          is_prn, max_daily_doses, hold_rule, is_high_alert, pre_dose_vital_type, requires_witness,
+          frequency_type, days_of_week, interval_days,
           start_date, end_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [old.resident_id, old.medicine_id, req.user.id, old.dosage || '', quantity, instructions,
         old.is_prn ? 1 : 0, maxDailyDoses, holdRule,
+        isHighAlert ? 1 : 0, preDoseVitalType, requiresWitness ? 1 : 0,
         freq.frequency_type, freq.days_of_week, freq.interval_days,
         startDate, endDate]);
 

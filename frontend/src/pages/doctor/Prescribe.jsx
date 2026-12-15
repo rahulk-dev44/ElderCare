@@ -47,6 +47,9 @@ export default function Prescribe() {
   const [quantity, setQuantity] = useState(1);
   const [instructions, setInstructions] = useState('');
   const [holdRule, setHoldRule] = useState('');
+  const [isHighAlert, setIsHighAlert] = useState(false);
+  const [preDoseVitalType, setPreDoseVitalType] = useState('none');
+  const [requiresWitness, setRequiresWitness] = useState(false);
   const [startDate, setStartDate] = useState(today);
   const [endDate, setEndDate] = useState('');
   const [isPrn, setIsPrn] = useState(false);
@@ -69,7 +72,13 @@ export default function Prescribe() {
     if (!medicineId) { setSafety(null); return; }
     let cancelled = false;
     api.get('/prescriptions/safety-check', { params: { resident_id: residentId, medicine_id: medicineId } })
-      .then((res) => { if (!cancelled) setSafety(res.data); })
+      .then((res) => {
+        if (cancelled) return;
+        setSafety(res.data);
+        setIsHighAlert(Boolean(res.data.suggested_high_alert));
+        setPreDoseVitalType(res.data.suggested_pre_dose_vital || 'none');
+        setRequiresWitness(Boolean(res.data.suggested_requires_witness));
+      })
       .catch(() => { if (!cancelled) setSafety(null); });
     return () => { cancelled = true; };
   }, [residentId, medicineId]);
@@ -117,6 +126,9 @@ export default function Prescribe() {
         quantity_per_dose: Number(quantity),
         instructions: instructions.trim() || null,
         hold_rule: holdRule.trim() || null,
+        is_high_alert: isHighAlert,
+        pre_dose_vital_type: preDoseVitalType,
+        requires_witness: requiresWitness,
         is_prn: isPrn,
         override_warnings: hasSafetyWarnings,
         ...(isPrn
@@ -211,6 +223,34 @@ export default function Prescribe() {
           {HOLD_PRESETS.map((rule) => (
             <button key={rule} type="button" className="chip" onClick={() => setHoldRule(rule)}>{rule}</button>
           ))}
+        </div>
+
+        <div className="five-rights-step" style={{ marginTop: '0.75rem' }}>
+          <strong style={{ fontSize: '0.92rem', display: 'block', marginBottom: '0.35rem' }}>
+            {t('5-Rights & High-Alert Safeguards')}
+          </strong>
+          {safety?.suggested_high_alert && (
+            <p className="muted small" style={{ marginBottom: '0.4rem', color: 'var(--warn)', fontWeight: 600 }}>
+              {t('Auto-suggested for high-alert geriatric medication')}
+            </p>
+          )}
+          <label className="checkbox-label" style={{ margin: '0.25rem 0' }}>
+            <input type="checkbox" checked={isHighAlert} onChange={(e) => setIsHighAlert(e.target.checked)} />
+            <span>{t('High-alert medication (require 5-Rights safety checklist)')}</span>
+          </label>
+          <label className="checkbox-label" style={{ margin: '0.25rem 0 0.5rem' }}>
+            <input type="checkbox" checked={requiresWitness} onChange={(e) => setRequiresWitness(e.target.checked)} />
+            <span>{t('Require second-person witness sign-off')}</span>
+          </label>
+          <label htmlFor="pf-prevital" style={{ marginTop: '0.3rem' }}>{t('Required pre-dose vital check')}</label>
+          <select id="pf-prevital" value={preDoseVitalType} onChange={(e) => setPreDoseVitalType(e.target.value)}>
+            <option value="none">{t('None')}</option>
+            <option value="bp">{t('Blood pressure (BP)')}</option>
+            <option value="blood_sugar">{t('Blood sugar')}</option>
+            <option value="pulse">{t('Pulse / heart rate')}</option>
+            <option value="spo2">{t('Oxygen saturation (SpO₂)')}</option>
+            <option value="temperature">{t('Temperature')}</option>
+          </select>
         </div>
 
         <div className="two-col">

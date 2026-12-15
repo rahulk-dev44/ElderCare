@@ -1,10 +1,12 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { RefreshCw } from 'lucide-react';
+import { QrCode, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import api, { errorMessage } from '../../api';
 import Avatar from '../../components/Avatar';
 import Loading from '../../components/Loading';
 import DoseCard from '../../components/DoseCard';
+import QrVerifyModal from '../../components/QrVerifyModal';
+import FiveRightsModal from '../../components/FiveRightsModal';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../components/Toast';
 import { useLanguage } from '../../language';
@@ -12,12 +14,13 @@ import { formatTime, medLabel, minutesUntil, parseDbDate, useAutoRefresh } from 
 import '../people.css';
 
 const POLL_MS = 30000;
-const LABEL = { pending: 'Pending', given: 'Given', missed: 'Missed' };
+const LABEL = { pending: 'Pending', given: 'Given', held: 'Held', missed: 'Missed' };
+const QR_TTL_MS = 15 * 60 * 1000;
 
 function canUndoDose(dose, userId) {
-  if (dose.status === 'given' && dose.given_at) {
+  if ((dose.status === 'given' || dose.status === 'held') && dose.given_at) {
     const ageMs = Date.now() - parseDbDate(dose.given_at).getTime();
-    return ageMs >= 0 && ageMs <= 5 * 60 * 1000;
+    return ageMs >= 0 && ageMs <= 5 * 60 * 1000 && (dose.status === 'given' || dose.given_by === userId);
   }
   if (dose.status === 'missed' && dose.given_by === userId) {
     return true;
@@ -37,6 +40,22 @@ export default function Today() {
   const [groupBy, setGroupBy] = useState('time'); // 'time' | 'resident'
   const [batchBusyId, setBatchBusyId] = useState(null);
   const [undoBusyId, setUndoBusyId] = useState(null);
+  const [verifiedMap, setVerifiedMap] = useState({});
+  const [qrTarget, setQrTarget] = useState(undefined); // undefined=closed, null=any resident, {id,name}=specific
+
+  const getVerified = (residentId) => {
+    const entry = verifiedMap[residentId];
+    if (!entry) return null;
+    if (Date.now() - entry.at > QR_TTL_MS) return null;
+    return entry;
+  };
+
+  const markVerified = (residentId, info) => {
+    setVerifiedMap((prev) => ({
+      ...prev,
+      [residentId]: { ...info, at: Date.now() },
+    }));
+  };
 
   const load = useCallback(async () => {
     try {
@@ -99,7 +118,9 @@ export default function Today() {
   async function giveAllForResident(group) {
     setBatchBusyId(group.resident_id);
     try {
-      const res = await api.post(`/doses/resident/${group.resident_id}/give-all`);
+      const vInfo = getVerified(group.resident_id);
+      const res = await api.post(`/doses/resident/${group.resident_id}/give-all`,
+        vInfo ? { verified_method: vInfo.method, wristband_code: vInfo.code } : {});
       const { given_count, skipped, low_stock_alerts } = res.data;
       if (given_count > 0) {
         toast(t('Given {count} dose(s) to {resident}', { count: given_count, resident: group.resident_name }));
@@ -119,16 +140,31 @@ export default function Today() {
   }
 
   function renderDoseCard(d) {
-    if (d.status === 'pending') return <DoseCard key={d.id} dose={d} onChanged={load} />;
+    const vInfo = getVerified(d.resident_id);
+    if (d.status === 'pending') {
+      return (
+        <DoseCard
+          key={d.id}
+          dose={d}
+          verifiedInfo={vInfo}
+          onVerifiedResident={markVerified}
+          onOpenQr={(resInfo) => setQrTarget(resInfo)}
+          onChanged={load}
+        />
+      );
+    }
     const undoable = canUndoDose(d, user?.id);
     return (
       <article key={d.id} className="dose dose-done">
         <div className="dose-head">
           <span className="dose-time">{formatTime(d.scheduled_at)}</span>
-          <span>
-            {d.covering_for_name && <span className="tag" style={{ margin: '0 0.35rem 0 0' }}>{t('Cover: {name}', { name: d.covering_for_name })}</span>}
-            {d.is_prn ? <span className="tag" style={{ margin: '0 0.35rem 0 0' }}>{t('PRN')}</span> : null}
-            <span className={`badge badge-${d.status}`}>{t(LABEL[d.status])}</span>
+          <span style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            {d.covering_for_name && <span className="tag" style={{ margin: 0 }}>{t('Cover: {name}', { name: d.covering_for_name })}</span>}
+            {d.is_prn ? <span className="tag" style={{ margin: 0 }}>{t('PRN')}</span> : null}
+            {d.verified_method && d.verified_method !== 'none' && (
+              <span className="tag tag-good" style={{ margin: 0 }}>{t('Verified')}</span>
+            )}
+            <span className={`badge badge-${d.status}`}>{t(LABEL[d.status] || d.status)}</span>
           </span>
         </div>
         <Link to={`/caregiver/residents/${d.resident_id}`} className="resident-id-row resident-link-inline" style={{ margin: '0.35rem 0 0.25rem' }}>
@@ -137,6 +173,7 @@ export default function Today() {
         </Link>
         <p className="dose-med">{medLabel(d)}</p>
         {d.status === 'given' && <p className="muted small">{t('Given at {time}', { time: formatTime(d.given_at) })}</p>}
+        {d.witness_name && <p className="muted small">{t('Witness: {name}', { name: d.witness_name })}</p>}
         {d.note && <p className="muted small">{t('Note: {note}', { note: d.note })}</p>}
         {undoable && (
           <div style={{ marginTop: '0.45rem' }}>
@@ -156,9 +193,18 @@ export default function Today() {
 
   return (
     <section>
-      <div className="page-head">
+      <div className="page-head" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
         <h2>{t("Today's medicines")}</h2>
-        <button className="btn btn-ghost btn-small btn-refresh" onClick={load}><RefreshCw size={16} aria-hidden="true" /> {t('Refresh')}</button>
+        <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-outline btn-small btn-refresh"
+            onClick={() => setQrTarget(null)}
+          >
+            <QrCode size={16} aria-hidden="true" /> {t('Verify QR')}
+          </button>
+          <button className="btn btn-ghost btn-small btn-refresh" onClick={load}><RefreshCw size={16} aria-hidden="true" /> {t('Refresh')}</button>
+        </div>
       </div>
 
       {error && <div className="error-box" role="alert">{error}</div>}
@@ -202,17 +248,36 @@ export default function Today() {
             residentGroups.map((g) => {
               const dueCount = g.items.filter(
                 (d) => d.status === 'pending' && !d.is_expired && minutesUntil(d.scheduled_at) <= 30
+                  && !d.is_high_alert && !d.requires_witness
+                  && (!d.pre_dose_vital_type || d.pre_dose_vital_type === 'none')
+                  && !d.hold_evaluation?.triggered
               ).length;
+              const vInfo = getVerified(g.resident_id);
               return (
                 <div key={g.resident_id} className="resident-group">
-                  <div className="resident-group-head" style={{ justifyContent: 'space-between' }}>
+                  <div className="resident-group-head" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
                     <Link to={`/caregiver/residents/${g.resident_id}`} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flex: 1, minWidth: 0, textDecoration: 'none', color: 'inherit' }}>
                       <Avatar user={{ name: g.resident_name, avatar_url: g.resident_avatar_url }} size={42} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <strong>{g.resident_name}</strong>
+                        {vInfo && (
+                          <span className="tag tag-good" style={{ marginLeft: '0.45rem' }}>
+                            <ShieldCheck size={12} aria-hidden="true" /> {t('ID Verified')}
+                          </span>
+                        )}
                         {g.allergies && <span className="tag tag-bad" style={{ marginLeft: '0.5rem' }}>{t('Allergy: {allergies}', { allergies: g.allergies })}</span>}
                       </div>
                     </Link>
+                    {!vInfo && (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-small"
+                        style={{ flex: 'none', minHeight: '36px', padding: '0.3rem 0.6rem', fontSize: '0.82rem' }}
+                        onClick={() => setQrTarget({ id: g.resident_id, name: g.resident_name })}
+                      >
+                        <QrCode size={14} aria-hidden="true" /> {t('Verify')}
+                      </button>
+                    )}
                     {dueCount > 1 && (
                       <button
                         type="button"
@@ -237,29 +302,59 @@ export default function Today() {
               <h3 className="section-title">{t('As-needed (PRN) medicines')}</h3>
               <div className="dose-list">
                 {shownPrns.map((p) => (
-                  <PrnCard key={p.prescription_id} prn={p} onGiven={load} toast={toast} />
+                  <PrnCard
+                    key={p.prescription_id}
+                    prn={p}
+                    verifiedInfo={getVerified(p.resident_id)}
+                    onVerifiedResident={markVerified}
+                    onGiven={load}
+                    toast={toast}
+                  />
                 ))}
               </div>
             </div>
           )}
         </>
       )}
+
+      {qrTarget !== undefined && (
+        <QrVerifyModal
+          expectedResident={qrTarget}
+          onVerified={(info) => {
+            markVerified(info.resident.id, info);
+            setSearch(info.resident.name);
+            toast(t('Right Resident verified: {name}', { name: info.resident.name }));
+            setQrTarget(undefined);
+          }}
+          onClose={() => setQrTarget(undefined)}
+        />
+      )}
     </section>
   );
 }
 
-function PrnCard({ prn, onGiven, toast }) {
+function PrnCard({ prn, verifiedInfo = null, onVerifiedResident, onGiven, toast }) {
   const { t } = useLanguage();
   const [askNote, setAskNote] = useState(false);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showFiveRights, setShowFiveRights] = useState(false);
   const limitReached = prn.max_daily_doses !== null && prn.given_today >= prn.max_daily_doses;
+  const needsFiveRights = Boolean(
+    prn.is_high_alert
+    || prn.requires_witness
+    || (prn.pre_dose_vital_type && prn.pre_dose_vital_type !== 'none')
+    || prn.hold_evaluation?.triggered,
+  );
 
   async function give(e) {
     e.preventDefault();
     setBusy(true);
     try {
-      const res = await api.post(`/doses/prn/${prn.prescription_id}/give`, { note: note.trim() || null });
+      const res = await api.post(`/doses/prn/${prn.prescription_id}/give`, {
+        note: note.trim() || null,
+        ...(verifiedInfo ? { verified_method: verifiedInfo.method, wristband_code: verifiedInfo.code } : {}),
+      });
       toast(t('Given: {medicine} to {resident}', { medicine: prn.medicine_name, resident: prn.resident_name }));
       const med = res.data.medicine;
       if (med.is_low_stock) toast(t('Low stock: only {stock} of {name} left', { stock: med.stock, name: med.name }), 'warn');
@@ -278,6 +373,11 @@ function PrnCard({ prn, onGiven, toast }) {
       <div className="dose-head">
         <span>
           <span className="tag">{t('As needed (PRN)')}</span>
+          {prn.is_high_alert && (
+            <span className="tag tag-bad" style={{ marginLeft: '0.35rem' }}>
+              <ShieldAlert size={12} aria-hidden="true" /> {t('HIGH ALERT')}
+            </span>
+          )}
           {prn.covering_for_name && (
             <span className="tag" style={{ marginLeft: '0.35rem' }}>{t('Cover: {name}', { name: prn.covering_for_name })}</span>
           )}
@@ -310,7 +410,13 @@ function PrnCard({ prn, onGiven, toast }) {
 
       {limitReached ? (
         <p className="muted small" style={{ marginTop: '0.6rem' }}>{t('Daily PRN limit reached')}</p>
-      ) : prn.is_expired ? null : !askNote ? (
+      ) : prn.is_expired ? null : needsFiveRights ? (
+        <div className="dose-actions">
+          <button type="button" className="btn btn-give" onClick={() => setShowFiveRights(true)} disabled={busy}>
+            {t('Verify & Give PRN')}
+          </button>
+        </div>
+      ) : !askNote ? (
         <div className="dose-actions">
           <button type="button" className="btn btn-give" onClick={() => setAskNote(true)} disabled={busy}>
             {t('Give PRN dose')}
@@ -330,6 +436,16 @@ function PrnCard({ prn, onGiven, toast }) {
             <button type="button" className="btn btn-ghost" onClick={() => setAskNote(false)} disabled={busy}>{t('Cancel')}</button>
           </div>
         </form>
+      )}
+      {showFiveRights && (
+        <FiveRightsModal
+          dose={prn}
+          isPrn
+          verifiedInfo={verifiedInfo}
+          onVerifiedResident={(info) => onVerifiedResident?.(prn.resident_id, info)}
+          onCompleted={() => { setShowFiveRights(false); onGiven(); }}
+          onClose={() => setShowFiveRights(false)}
+        />
       )}
     </article>
   );

@@ -3,6 +3,7 @@
 .hist-day { margin: 1.1rem 0 0.2rem; font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); font-weight: 700; }
 .hist-item { background: var(--surface); border-radius: 12px; padding: 0.7rem 1rem; margin: 0.45rem 0; border-left: 6px solid var(--line); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
 .hist-given { border-left-color: var(--good); }
+.hist-held { border-left-color: var(--warn); }
 .hist-missed { border-left-color: var(--bad); }
 .hist-pending { border-left-color: var(--warn); }
 .hist-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }

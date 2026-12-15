@@ -17,7 +17,7 @@ router.get('/summary', authenticate, requireRole('manager'), asyncHandler(async 
     `SELECT status, COUNT(*) AS n FROM dose_logs
       WHERE scheduled_at >= CURDATE() AND scheduled_at < DATE_ADD(CURDATE(), INTERVAL 1 DAY)
       GROUP BY status`);
-  const doses = { total: 0, given: 0, pending: 0, missed: 0 };
+  const doses = { total: 0, given: 0, pending: 0, missed: 0, held: 0 };
   for (const row of doseRows) {
     doses[row.status] = Number(row.n);
     doses.total += Number(row.n);

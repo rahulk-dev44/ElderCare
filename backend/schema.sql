@@ -6,8 +6,9 @@
 --   * Nothing important is ever deleted. Use is_active = 0 instead.
 --   * Stock is counted in UNITS (tablets, capsules, ml...), not boxes.
 --     A dose uses prescriptions.quantity_per_dose units.
---   * dose_logs.status is one of: pending, given, missed.
+--   * dose_logs.status is one of: pending, given, missed, held.
 --     A caregiver pressing "Not given" sets status = 'missed' + a note.
+--     A caregiver pressing "Hold dose" sets status = 'held' + a clinical hold reason.
 --   * A caregiver may have at most 5 active residents. MySQL cannot
 --     enforce this cleanly, so the API checks it (409 CAREGIVER_FULL).
 --
@@ -54,6 +55,7 @@ CREATE TABLE residents (
   emergency_contact_phone    VARCHAR(20) NULL,
   family_token               VARCHAR(64) NULL UNIQUE,
   family_digest_opt_in       TINYINT(1) NOT NULL DEFAULT 0,
+  wristband_code             VARCHAR(32) NULL UNIQUE,
   caregiver_id INT UNSIGNED NULL,
   is_active    TINYINT(1) NOT NULL DEFAULT 1,
   created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -83,6 +85,9 @@ CREATE TABLE prescriptions (
   is_prn            TINYINT(1) NOT NULL DEFAULT 0,   -- 1 = as-needed (no fixed schedule)
   max_daily_doses   TINYINT UNSIGNED NULL,           -- max doses/day when is_prn = 1
   hold_rule         VARCHAR(255) NULL,               -- e.g. 'Hold if systolic BP < 100'
+  is_high_alert     TINYINT(1) NOT NULL DEFAULT 0,   -- 1 = high-alert med requiring 5-Rights check
+  pre_dose_vital_type ENUM('none','bp','blood_sugar','pulse','spo2','temperature') NOT NULL DEFAULT 'none',
+  requires_witness  TINYINT(1) NOT NULL DEFAULT 0,   -- 1 = second caregiver / witness sign-off required
   frequency_type    ENUM('daily','days_of_week','interval') NOT NULL DEFAULT 'daily',
   days_of_week      VARCHAR(20) NULL,                -- comma-separated 0..6 (Sun..Sat)
   interval_days     TINYINT UNSIGNED NULL,           -- e.g. 2 = every 2 days
@@ -110,13 +115,17 @@ CREATE TABLE dose_logs (
   schedule_id     INT UNSIGNED NULL,                 -- NULL for ad-hoc PRN doses
   prescription_id INT UNSIGNED NULL,                 -- set for ad-hoc PRN doses
   scheduled_at    DATETIME NOT NULL,                 -- the exact due time (or given time for PRN)
-  status          ENUM('pending','given','missed') NOT NULL DEFAULT 'pending',
+  status          ENUM('pending','given','missed','held') NOT NULL DEFAULT 'pending',
   given_at        DATETIME NULL,
   given_by        INT UNSIGNED NULL,
-  note            VARCHAR(255) NULL,                 -- reason when not given, or PRN note
+  note            VARCHAR(255) NULL,                 -- reason when not given / held, or PRN note
+  verified_method ENUM('none','qr_scan','manual_code','five_rights') NOT NULL DEFAULT 'none',
+  witness_name    VARCHAR(100) NULL,
+  pre_dose_vital_id INT UNSIGNED NULL,
   CONSTRAINT fk_dose_sched FOREIGN KEY (schedule_id)     REFERENCES schedules(id),
   CONSTRAINT fk_dose_presc FOREIGN KEY (prescription_id) REFERENCES prescriptions(id),
   CONSTRAINT fk_dose_user  FOREIGN KEY (given_by)        REFERENCES users(id),
+  CONSTRAINT fk_dose_vital FOREIGN KEY (pre_dose_vital_id) REFERENCES resident_vitals(id) ON DELETE SET NULL,
   UNIQUE KEY uq_dose (schedule_id, scheduled_at),    -- cron can never create duplicates
   INDEX idx_dose_status_time (status, scheduled_at),
   INDEX idx_dose_presc_time (prescription_id, scheduled_at)
