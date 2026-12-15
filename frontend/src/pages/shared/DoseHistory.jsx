@@ -18,7 +18,7 @@ const RANGES = [
   { key: '30', label: 'Last 30 days', from: () => daysAgo(29) },
   { key: '90', label: 'Last 90 days', from: () => daysAgo(89) }, // the API allows up to 92 days
 ];
-const STATUS_LABEL = { given: 'Given', missed: 'Missed', pending: 'Pending' };
+const STATUS_LABEL = { given: 'Given', held: 'Held', missed: 'Missed', pending: 'Pending' };
 const AUTO_NOTE = 'Not given in time';
 const LATE_AFTER_MIN = 15; // a dose given this many minutes after its time is shown as "late"
 
@@ -57,8 +57,8 @@ export default function DoseHistory() {
   }, [id, from, to]);
 
   const counts = useMemo(() => {
-    const c = { given: 0, missed: 0, pending: 0 };
-    for (const d of rows || []) c[d.status] += 1;
+    const c = { given: 0, held: 0, missed: 0, pending: 0 };
+    for (const d of rows || []) c[d.status] = (c[d.status] || 0) + 1;
     return c;
   }, [rows]);
   const decided = counts.given + counts.missed;
@@ -68,8 +68,8 @@ export default function DoseHistory() {
     const map = new Map();
     for (const d of rows || []) {
       const key = medLabel(d);
-      const m = map.get(key) || { name: key, given: 0, missed: 0, pending: 0 };
-      m[d.status] += 1;
+      const m = map.get(key) || { name: key, given: 0, held: 0, missed: 0, pending: 0 };
+      m[d.status] = (m[d.status] || 0) + 1;
       map.set(key, m);
     }
     return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -89,10 +89,10 @@ export default function DoseHistory() {
   const activeRange = RANGES.find((r) => r.from() === from && to === daysAgo(0))?.key;
 
   function downloadCsv() {
-    const lines = [['Date', 'Time', 'Medicine', 'Status', 'Given at', 'Given by', 'Note'].map(csvCell).join(',')];
+    const lines = [['Date', 'Time', 'Medicine', 'Status', 'Given at', 'Logged by', 'Verification', 'Witness', 'Note'].map(csvCell).join(',')];
     for (const d of shown) {
-      lines.push([d.scheduled_at.slice(0, 10), formatTime(d.scheduled_at), medLabel(d), STATUS_LABEL[d.status],
-        d.given_at ? formatTime(d.given_at) : '', d.given_by_name || '', d.note || ''].map(csvCell).join(','));
+      lines.push([d.scheduled_at.slice(0, 10), formatTime(d.scheduled_at), medLabel(d), STATUS_LABEL[d.status] || d.status,
+        d.given_at ? formatTime(d.given_at) : '', d.given_by_name || '', d.verified_method || 'none', d.witness_name || '', d.note || ''].map(csvCell).join(','));
     }
     const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
     const link = document.createElement('a');
@@ -150,23 +150,23 @@ export default function DoseHistory() {
         <>
           <div className="tiles" style={{ marginTop: '0.9rem' }}>
             <div className="tile tile-good"><span className="tile-value">{counts.given}</span><span className="tile-label">Given</span></div>
+            <div className={`tile ${counts.held ? 'tile-warn' : ''}`}><span className="tile-value">{counts.held}</span><span className="tile-label">Held (clinical)</span></div>
             <div className={`tile ${counts.missed ? 'tile-bad' : ''}`}><span className="tile-value">{counts.missed}</span><span className="tile-label">Missed</span></div>
-            <div className="tile"><span className="tile-value">{counts.pending}</span><span className="tile-label">Pending</span></div>
             <div className={`tile ${adherence !== null && adherence < 80 ? 'tile-warn' : ''}`}>
               <span className="tile-value">{adherence === null ? '-' : `${adherence}%`}</span>
               <span className="tile-label">Given on record</span>
             </div>
           </div>
-          <p className="hint">The percentage is given doses out of given plus missed. Pending doses are not counted.</p>
+          <p className="hint">Adherence is given doses out of given plus missed. Clinically held and pending doses are not penalized.</p>
 
           {byMedicine.length > 0 && (
             <div className="card">
               <h3>{t('By medicine')}</h3>
               <table className="med-table">
-                <thead><tr><th>Medicine</th><th>Given</th><th>Missed</th></tr></thead>
+                <thead><tr><th>Medicine</th><th>Given</th><th>Held</th><th>Missed</th></tr></thead>
                 <tbody>
                   {byMedicine.map((m) => (
-                    <tr key={m.name}><td>{m.name}</td><td>{m.given}</td><td>{m.missed}</td></tr>
+                    <tr key={m.name}><td>{m.name}</td><td>{m.given}</td><td>{m.held}</td><td>{m.missed}</td></tr>
                   ))}
                 </tbody>
               </table>
@@ -174,7 +174,7 @@ export default function DoseHistory() {
           )}
 
           <div className="filters" style={{ marginTop: '1rem' }}>
-            {['all', 'given', 'missed', 'pending'].map((s) => (
+            {['all', 'given', 'held', 'missed', 'pending'].map((s) => (
               <button key={s} className={`chip ${status === s ? 'chip-on' : ''}`} onClick={() => setStatus(s)}>
                 {s === 'all' ? `All ${rows.length}` : `${STATUS_LABEL[s]} ${counts[s]}`}
               </button>
@@ -194,16 +194,29 @@ export default function DoseHistory() {
                   <article key={d.id} className={`hist-item hist-${d.status}`}>
                     <div className="hist-top">
                       <span className="hist-time">{formatTime(d.scheduled_at)}</span>
-                      <span>
-                        {d.is_prn ? <span className="tag" style={{ margin: '0 0.35rem 0 0' }}>{t('PRN')}</span> : null}
-                        <span className={`badge badge-${d.status}`}>{STATUS_LABEL[d.status]}</span>
+                      <span style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                        {d.is_high_alert ? <span className="tag tag-bad" style={{ margin: 0 }}>{t('High alert')}</span> : null}
+                        {d.verified_method && d.verified_method !== 'none' ? (
+                          <span className="tag tag-good" style={{ margin: 0 }}>
+                            {d.verified_method === 'qr_scan' ? 'QR' : d.verified_method === 'manual_code' ? 'ID' : '5-Rights'}
+                          </span>
+                        ) : null}
+                        {d.is_prn ? <span className="tag" style={{ margin: 0 }}>{t('PRN')}</span> : null}
+                        <span className={`badge badge-${d.status}`}>{STATUS_LABEL[d.status] || d.status}</span>
                       </span>
                     </div>
                     <p className="hist-med">{medLabel(d)}{d.quantity_per_dose > 1 ? ` (${d.quantity_per_dose} units)` : ''}</p>
                     {d.status === 'given' && (
                       <p className="muted small">
                         Given at {formatTime(d.given_at)}{d.given_by_name ? ` by ${d.given_by_name}` : ''}
+                        {d.witness_name ? ` · Witness: ${d.witness_name}` : ''}
                         {late >= LATE_AFTER_MIN && <span className="late"> &middot; {late} min late</span>}
+                      </p>
+                    )}
+                    {d.status === 'held' && (
+                      <p className="muted small">
+                        Clinically held{d.given_at ? ` at ${formatTime(d.given_at)}` : ''}{d.given_by_name ? ` by ${d.given_by_name}` : ''}
+                        {d.note ? ` · ${d.note}` : ''}
                       </p>
                     )}
                     {d.status === 'missed' && (

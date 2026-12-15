@@ -11,7 +11,7 @@ const { canCaregiverAccessResident } = require('../utils/caregiverAccess');
 const router = express.Router();
 const DEFAULT_DAYS = 7;   // when from / to are not given: the last 7 days
 const MAX_DAYS = 92;      // longest range in one request (keeps answers small and fast)
-const STATUSES = ['pending', 'given', 'missed'];
+const STATUSES = ['pending', 'given', 'missed', 'held'];
 
 // '2026-12-06' + (-6) -> '2026-11-30'
 function addDays(dateStr, n) {
@@ -26,7 +26,7 @@ router.get('/history', authenticate, asyncHandler(async (req, res) => {
   const residentId = parseId(req.query.resident_id, 'resident_id');
 
   const status = req.query.status === undefined ? null : req.query.status;
-  if (status !== null && !STATUSES.includes(status)) throw badRequest("status must be 'pending', 'given' or 'missed'");
+  if (status !== null && !STATUSES.includes(status)) throw badRequest("status must be 'pending', 'given', 'missed' or 'held'");
 
   for (const key of ['from', 'to']) {
     if (req.query[key] !== undefined && !isValidDate(req.query[key])) {
@@ -49,8 +49,10 @@ router.get('/history', authenticate, asyncHandler(async (req, res) => {
 
   const [rows] = await pool.query(
     `SELECT d.id, d.scheduled_at, d.status, d.given_at, d.given_by, gu.name AS given_by_name, d.note,
+            d.verified_method, d.witness_name, d.pre_dose_vital_id,
             r.id AS resident_id, r.name AS resident_name, r.allergies, r.avatar_url AS resident_avatar_url,
-            m.name AS medicine_name, p.dosage, p.quantity_per_dose, p.instructions, p.is_prn
+            m.name AS medicine_name, p.dosage, p.quantity_per_dose, p.instructions, p.is_prn,
+            p.is_high_alert, p.hold_rule
        FROM dose_logs d
        LEFT JOIN schedules s ON s.id = d.schedule_id
        JOIN prescriptions p  ON p.id = COALESCE(s.prescription_id, d.prescription_id)

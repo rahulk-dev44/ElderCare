@@ -8,6 +8,7 @@ const { str, parseId, optionalText, validAvatarUrl, optionalPhone, optionalBlood
 const { buildHealthReportPdf } = require('../services/healthReportPdf');
 const { buildMarPdf } = require('../services/marPdf');
 const { canCaregiverAccessResident, CAREGIVER_ACCESS_SQL } = require('../utils/caregiverAccess');
+const { parseWristbandPayload } = require('../utils/clinicalSafety');
 
 const router = express.Router();
 const MAX_RESIDENTS_PER_CAREGIVER = 5;
@@ -15,7 +16,7 @@ const MAX_RESIDENTS_PER_CAREGIVER = 5;
 const RESIDENT_SELECT = `
   SELECT r.id, r.name, r.age, r.details, r.allergies, r.avatar_url,
          r.blood_group, r.emergency_contact_name, r.emergency_contact_relation, r.emergency_contact_phone,
-         r.family_token, r.family_digest_opt_in,
+         r.family_token, r.family_digest_opt_in, r.wristband_code,
          r.caregiver_id, u.name AS caregiver_name, r.is_active
     FROM residents r
     LEFT JOIN users u ON u.id = r.caregiver_id`;
@@ -31,6 +32,7 @@ const toResident = (row, includeFamilyToken = false) => ({
   emergency_contact_name: row.emergency_contact_name || null,
   emergency_contact_relation: row.emergency_contact_relation || null,
   emergency_contact_phone: row.emergency_contact_phone || null,
+  wristband_code: row.wristband_code || (row.id ? `EC-RES-${String(row.id).padStart(4, '0')}` : null),
   ...(includeFamilyToken ? {
     family_token: row.family_token || null,
     family_digest_opt_in: !!row.family_digest_opt_in,
@@ -144,6 +146,30 @@ router.get('/', authenticate, asyncHandler(async (req, res) => {
   })));
 }));
 
+// GET /api/residents/verify-code?code=EC-RES-0001  (any staff; caregivers limited to assigned/covered residents)
+router.get('/verify-code', authenticate, asyncHandler(async (req, res) => {
+  const parsed = parseWristbandPayload(req.query.code);
+  if (!parsed || !parsed.code) throw badRequest('code is required');
+
+  const [rows] = await pool.query(
+    `${RESIDENT_SELECT}
+      WHERE r.is_active = 1
+        AND (UPPER(r.wristband_code) = ? OR (? IS NOT NULL AND r.id = ? AND CONCAT('EC-RES-', LPAD(r.id, 4, '0')) = ?))
+      LIMIT 1`,
+    [parsed.code, parsed.residentId, parsed.residentId, parsed.code]);
+  if (!rows.length) throw notFound('No active resident matches that wristband / QR code');
+
+  const r = rows[0];
+  if (parsed.residentId !== null && parsed.residentId !== r.id) {
+    throw notFound('QR code resident ID does not match wristband code');
+  }
+  if (req.user.role === 'caregiver' && !(await canCaregiverAccessResident(pool, r.caregiver_id, req.user.id))) {
+    throw forbidden('This resident is not assigned to you');
+  }
+
+  res.json({ verified: true, resident: toResident(r, false) });
+}));
+
 // GET /api/residents/:id  -> resident + current prescriptions
 router.get('/:id', authenticate, asyncHandler(async (req, res) => {
   const id = parseId(req.params.id, 'resident id');
@@ -157,7 +183,8 @@ router.get('/:id', authenticate, asyncHandler(async (req, res) => {
     `SELECT p.id, p.medicine_id, m.name AS medicine_name, m.expiry_date,
             (m.expiry_date IS NOT NULL AND m.expiry_date < CURDATE()) AS is_expired,
             p.dosage, p.quantity_per_dose, p.instructions, p.is_prn, p.max_daily_doses,
-            p.hold_rule, p.frequency_type, p.days_of_week, p.interval_days, p.start_date, p.end_date
+            p.hold_rule, p.is_high_alert, p.pre_dose_vital_type, p.requires_witness,
+            p.frequency_type, p.days_of_week, p.interval_days, p.start_date, p.end_date
        FROM prescriptions p
        JOIN medicines m ON m.id = p.medicine_id
       WHERE p.resident_id = ? AND p.is_active = 1
@@ -196,6 +223,9 @@ router.get('/:id', authenticate, asyncHandler(async (req, res) => {
       is_prn: !!p.is_prn,
       max_daily_doses: p.max_daily_doses ?? null,
       hold_rule: p.hold_rule ?? null,
+      is_high_alert: !!p.is_high_alert,
+      pre_dose_vital_type: p.pre_dose_vital_type || 'none',
+      requires_witness: !!p.requires_witness,
       frequency_type: p.frequency_type || 'daily',
       days_of_week: p.days_of_week ? String(p.days_of_week).split(',').map(Number) : [],
       interval_days: p.interval_days ?? null,
@@ -227,6 +257,8 @@ router.post('/', authenticate, requireRole('manager'), asyncHandler(async (req, 
           emergency_contact_name, emergency_contact_relation, emergency_contact_phone, caregiver_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [name, age, details, allergies, avatarUrl, bloodGroup, emergencyName, emergencyRelation, emergencyPhone, caregiverId]);
+    const wristbandCode = `EC-RES-${String(result.insertId).padStart(4, '0')}`;
+    await conn.query('UPDATE residents SET wristband_code = ? WHERE id = ?', [wristbandCode, result.insertId]);
     return loadResident(conn, result.insertId);
   });
   res.status(201).json(resident);

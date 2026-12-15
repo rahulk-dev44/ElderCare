@@ -11,6 +11,8 @@ const COLORS = {
   goodBg: '#dcfce7',
   bad: '#b91c1c',
   badBg: '#fee2e2',
+  held: '#b45309',
+  heldBg: '#fef3c7',
   surfaceAlt: '#f8fafc',
 };
 
@@ -55,6 +57,7 @@ function buildMarPdf({ resident, month, daysInMonth, rows, generatedBy }) {
     const grid = new Map();
     let totalGiven = 0;
     let totalMissed = 0;
+    let totalHeld = 0;
     for (const r of rows) {
       const time = r.scheduled_at.slice(11, 16);
       const medLabel = r.dosage && !r.medicine_name.includes(r.dosage)
@@ -70,9 +73,10 @@ function buildMarPdf({ resident, month, daysInMonth, rows, generatedBy }) {
       }
       const day = Number(r.scheduled_at.slice(8, 10));
       const entry = grid.get(key);
-      const code = r.status === 'given' ? 'G' : r.status === 'missed' ? 'M' : 'P';
+      const code = r.status === 'given' ? 'G' : r.status === 'missed' ? 'M' : r.status === 'held' ? 'H' : 'P';
       if (r.status === 'given') totalGiven += 1;
       if (r.status === 'missed') totalMissed += 1;
+      if (r.status === 'held') totalHeld += 1;
       entry.byDay[day] = entry.byDay[day] ? `${entry.byDay[day]}+` : code;
     }
 
@@ -81,7 +85,7 @@ function buildMarPdf({ resident, month, daysInMonth, rows, generatedBy }) {
 
     doc.fillColor(COLORS.ink).font('Helvetica').fontSize(9)
       .text(
-        `Legend: G = Given, M = Missed, P = Pending     |     Month totals: ${totalGiven} given, ${totalMissed} missed (${adhPct} adherence)`,
+        `Legend: G = Given, M = Missed, H = Held, P = Pending     |     Month totals: ${totalGiven} given, ${totalMissed} missed, ${totalHeld} held (${adhPct} adherence)`,
         pageLeft, doc.y,
       );
     doc.moveDown(0.5);
@@ -137,6 +141,9 @@ function buildMarPdf({ resident, month, daysInMonth, rows, generatedBy }) {
           } else if (code.startsWith('M')) {
             doc.save(); doc.rect(x + 0.5, ry + 1, dayColW - 1, rowH - 2).fill(COLORS.badBg); doc.restore();
             doc.fillColor(COLORS.bad).font('Helvetica-Bold');
+          } else if (code.startsWith('H')) {
+            doc.save(); doc.rect(x + 0.5, ry + 1, dayColW - 1, rowH - 2).fill(COLORS.heldBg); doc.restore();
+            doc.fillColor(COLORS.held).font('Helvetica-Bold');
           } else {
             doc.fillColor(COLORS.muted).font('Helvetica');
           }

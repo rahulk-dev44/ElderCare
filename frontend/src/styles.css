@@ -58,6 +58,7 @@ button, input, select { font: inherit; }
 .btn-primary { background: var(--teal); color: #fff; }
 .btn-block { width: 100%; margin-top: 1rem; }
 .btn-give { background: var(--good); color: #fff; flex: 2; font-size: 1.05rem; }
+.btn-hold { background: var(--warn-l); color: var(--warn); border: 2px solid var(--warn); flex: 1; }
 .btn-skip { background: var(--surface); color: var(--bad); border: 2px solid var(--bad); flex: 1; }
 .btn-ghost { background: var(--surface); color: var(--muted); border: 1px solid var(--line); flex: 1; }
 .btn-link { background: none; border: 0; color: inherit; text-decoration: underline; cursor: pointer; padding: 0.4rem; }
@@ -69,6 +70,7 @@ button, input, select { font: inherit; }
 /* dose cards */
 .dose { background: var(--surface); border-radius: 14px; padding: 1rem; margin: 0.8rem 0; border-left: 6px solid var(--teal); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
 .dose-late { border-left-color: var(--bad); }
+.dose-hold-alert { border-left-color: var(--warn); }
 .dose-done { border-left-color: var(--line); opacity: 0.92; }
 .dose-head { display: flex; justify-content: space-between; align-items: center; }
 .dose-time { font-size: 1.4rem; font-weight: 800; }
@@ -81,6 +83,7 @@ button, input, select { font: inherit; }
 .badge-soon { background: var(--teal-l); color: var(--teal-d); }
 .badge-late, .badge-missed { background: var(--bad-l); color: var(--bad); }
 .badge-given { background: var(--good-l); color: var(--good); }
+.badge-held { background: var(--warn-l); color: var(--warn); }
 .badge-pending { background: var(--warn-l); color: var(--warn); }
 .banner { background: var(--teal-l); color: var(--teal-d); font-weight: 700; padding: 0.6rem 0.9rem; border-radius: 10px; margin-top: 0.7rem; }
 .empty { background: var(--surface); border-radius: 14px; padding: 1.6rem 1rem; text-align: center; margin-top: 1rem; }
@@ -213,6 +216,19 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px 
 .edit-presets { flex: 1; }
 .staff-presets { display: inline-flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
 .staff-presets .preset-btn { width: 36px; flex: none; }
+
+/* 5-Rights clinical safety & QR verification */
+.five-rights-summary { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 0.75rem; margin-bottom: 0.6rem; }
+.five-rights-step { border: 1px solid var(--line); border-radius: 10px; padding: 0.65rem 0.75rem; margin-top: 0.55rem; background: var(--surface); }
+.qr-id-card { border: 2px dashed var(--teal); border-radius: 14px; padding: 1rem; background: var(--surface-2); }
+.qr-scanner-box { border: 1px solid var(--line); border-radius: 12px; padding: 0.5rem; background: var(--surface-2); }
+.qr-video { width: 100%; max-height: 240px; border-radius: 8px; object-fit: cover; display: block; background: #000; }
+@media print {
+  .topbar, .tabbar, .sidebar, .no-print, .toasts { display: none !important; }
+  .app { padding-left: 0 !important; }
+  .modal-overlay { position: static; background: none; padding: 0; }
+  .modal-card { box-shadow: none; border: 0; width: 100%; max-height: none; }
+}
 
 /* login brand row */
 .login-brand { display: flex; align-items: center; gap: 0.6rem; }

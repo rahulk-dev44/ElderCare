@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { FileDown, Phone, Share2, ShieldAlert } from 'lucide-react';
+import { FileDown, Phone, QrCode, Share2, ShieldAlert } from 'lucide-react';
 import api, { errorMessage } from '../../api';
 import { useLanguage } from '../../language';
 import Avatar from '../../components/Avatar';
@@ -8,6 +8,7 @@ import Loading from '../../components/Loading';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../components/Toast';
 import ResidentForm from '../../components/ResidentForm';
+import ResidentQrModal from '../../components/ResidentQrModal';
 import StopPrescriptionButton from '../../components/StopPrescriptionButton';
 import VitalsChart from '../../components/VitalsChart';
 import { medLabel } from '../../utils';
@@ -66,6 +67,7 @@ export default function ResidentDetail() {
   const [newCaregiver, setNewCaregiver] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [downloadingMar, setDownloadingMar] = useState(false);
+  const [showQrModal, setShowQrModal] = useState(false);
   const [marMonth, setMarMonth] = useState(() => new Date().toISOString().slice(0, 7));
 
   const load = useCallback(async () => {
@@ -223,8 +225,19 @@ export default function ResidentDetail() {
             <div className="resident-id-text">
               <h2>{resident.name}</h2>
               {!resident.is_active && <span className="tag tag-muted">Inactive</span>}
+              {resident.wristband_code && (
+                <span className="tag" style={{ marginTop: '0.2rem' }}>{resident.wristband_code}</span>
+              )}
             </div>
           </div>
+          <button
+            type="button"
+            className="btn btn-outline btn-small"
+            onClick={() => setShowQrModal(true)}
+            style={{ flex: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.35rem', minHeight: '38px' }}
+          >
+            <QrCode size={16} aria-hidden="true" /> {t('Wristband QR')}
+          </button>
         </div>
         <p className="kv"><span>Age:</span> {resident.age}</p>
         {resident.blood_group && <p className="kv"><span>{t('Blood group')}:</span> {resident.blood_group}</p>}
@@ -327,6 +340,13 @@ export default function ResidentDetail() {
             <div className="card-top">
               <strong>{medLabel(p)}</strong>
               <span>
+                {p.is_high_alert && <span className="tag tag-bad" style={{ marginRight: '0.3rem' }}>{t('HIGH ALERT')}</span>}
+                {p.pre_dose_vital_type && p.pre_dose_vital_type !== 'none' && (
+                  <span className="tag tag-warn" style={{ marginRight: '0.3rem' }}>
+                    {t('Pre-dose: {vital}', { vital: p.pre_dose_vital_type.replace('_', ' ') })}
+                  </span>
+                )}
+                {p.requires_witness && <span className="tag tag-warn" style={{ marginRight: '0.3rem' }}>{t('Witness')}</span>}
                 {p.is_expired && <span className="tag tag-bad" style={{ marginRight: '0.3rem' }}>{t('Expired')}</span>}
                 {p.is_prn && <span className="tag">{t('As needed (PRN)')}</span>}
               </span>
@@ -412,6 +432,9 @@ export default function ResidentDetail() {
           ))}
         </div>
       )}
+      {showQrModal && (
+        <ResidentQrModal resident={resident} onClose={() => setShowQrModal(false)} />
+      )}
     </section>
   );
 }
@@ -477,6 +500,9 @@ function EditPrescriptionForm({ prescription, onSaved, onCancel }) {
   const [qty, setQty] = useState(prescription.quantity_per_dose ?? 1);
   const [instructions, setInstructions] = useState(prescription.instructions ?? '');
   const [holdRule, setHoldRule] = useState(prescription.hold_rule ?? '');
+  const [isHighAlert, setIsHighAlert] = useState(Boolean(prescription.is_high_alert));
+  const [preDoseVitalType, setPreDoseVitalType] = useState(prescription.pre_dose_vital_type || 'none');
+  const [requiresWitness, setRequiresWitness] = useState(Boolean(prescription.requires_witness));
   const [endDate, setEndDate] = useState(prescription.end_date ?? '');
   const [times, setTimes] = useState(prescription.times?.length ? prescription.times : ['08:00']);
   const [maxDaily, setMaxDaily] = useState(prescription.max_daily_doses ?? 3);
@@ -496,6 +522,9 @@ function EditPrescriptionForm({ prescription, onSaved, onCancel }) {
         quantity_per_dose: Number(qty),
         instructions: instructions.trim() || null,
         hold_rule: holdRule.trim() || null,
+        is_high_alert: isHighAlert,
+        pre_dose_vital_type: preDoseVitalType,
+        requires_witness: requiresWitness,
         end_date: endDate || null,
         ...(prescription.is_prn ? { max_daily_doses: Number(maxDaily) } : { times }),
       });
@@ -531,6 +560,26 @@ function EditPrescriptionForm({ prescription, onSaved, onCancel }) {
       <input id={`ep-hold-${prescription.id}`} value={holdRule} maxLength={255}
              placeholder={t('e.g. Hold if systolic BP < 100')}
              onChange={(e) => setHoldRule(e.target.value)} />
+
+      <div className="five-rights-step" style={{ marginTop: '0.6rem' }}>
+        <label className="checkbox-label" style={{ margin: '0.2rem 0' }}>
+          <input type="checkbox" checked={isHighAlert} onChange={(e) => setIsHighAlert(e.target.checked)} />
+          <span>{t('High-alert medication (5-Rights check)')}</span>
+        </label>
+        <label className="checkbox-label" style={{ margin: '0.2rem 0 0.45rem' }}>
+          <input type="checkbox" checked={requiresWitness} onChange={(e) => setRequiresWitness(e.target.checked)} />
+          <span>{t('Require witness sign-off')}</span>
+        </label>
+        <label htmlFor={`ep-pv-${prescription.id}`} style={{ marginTop: '0.2rem' }}>{t('Pre-dose vital check')}</label>
+        <select id={`ep-pv-${prescription.id}`} value={preDoseVitalType} onChange={(e) => setPreDoseVitalType(e.target.value)}>
+          <option value="none">{t('None')}</option>
+          <option value="bp">{t('Blood pressure (BP)')}</option>
+          <option value="blood_sugar">{t('Blood sugar')}</option>
+          <option value="pulse">{t('Pulse / heart rate')}</option>
+          <option value="spo2">{t('Oxygen saturation (SpO₂)')}</option>
+          <option value="temperature">{t('Temperature')}</option>
+        </select>
+      </div>
 
       {prescription.is_prn ? (
         <>
