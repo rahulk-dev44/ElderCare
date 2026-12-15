@@ -1,20 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, CheckCircle2, QrCode, X } from 'lucide-react';
+import { Camera, CheckCircle2, ImageUp, QrCode, X } from 'lucide-react';
+import jsQR from 'jsqr';
 import api, { errorMessage } from '../api';
 import { useLanguage } from '../language';
 
 // Caregiver QR / wristband verification modal.
-// Uses native BarcodeDetector + camera when supported, with manual/scanner-wedge fallback.
+// Supports:
+//   1. Live camera scanning via native BarcodeDetector OR cross-browser jsQR canvas decoding
+//   2. Native phone camera snap / image upload fallback (<input capture="environment">)
+//   3. Manual or hardware-scanner wristband code entry (EC-RES-0001)
 export default function QrVerifyModal({ expectedResident = null, onVerified, onClose }) {
   const { t } = useLanguage();
   const videoRef = useRef(null);
+  const canvasRef = useRef(null);
   const streamRef = useRef(null);
+  const fileInputRef = useRef(null);
   const [codeInput, setCodeInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraSupported] = useState(
-    () => typeof window !== 'undefined' && 'BarcodeDetector' in window && !!navigator.mediaDevices?.getUserMedia,
+    () => typeof window !== 'undefined' && !!navigator.mediaDevices?.getUserMedia,
   );
 
   const stopCamera = useCallback(() => {
@@ -66,7 +72,8 @@ export default function QrVerifyModal({ expectedResident = null, onVerified, onC
     async function start() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
         });
         if (cancelled) {
           stream.getTracks().forEach((tr) => tr.stop());
@@ -77,23 +84,55 @@ export default function QrVerifyModal({ expectedResident = null, onVerified, onC
           videoRef.current.srcObject = stream;
           await videoRef.current.play();
         }
-        const detector = new window.BarcodeDetector({ formats: ['qr_code', 'code_128'] });
+
+        const detector = 'BarcodeDetector' in window
+          ? new window.BarcodeDetector({ formats: ['qr_code', 'code_128'] })
+          : null;
+
+        const decodeCanvas = (video) => {
+          const w = video.videoWidth;
+          const h = video.videoHeight;
+          if (!w || !h) return null;
+          let canvas = canvasRef.current;
+          if (!canvas) {
+            canvas = document.createElement('canvas');
+            canvasRef.current = canvas;
+          }
+          // Downscale large mobile camera frames for fast jsQR decoding
+          const maxDim = 720;
+          const scale = Math.min(1, maxDim / Math.max(w, h));
+          canvas.width = Math.round(w * scale);
+          canvas.height = Math.round(h * scale);
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const hit = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
+          return hit?.data || null;
+        };
+
         const tick = async () => {
           if (cancelled || !videoRef.current) return;
           try {
-            const codes = await detector.detect(videoRef.current);
-            if (codes.length && codes[0].rawValue) {
-              await verifyCode(codes[0].rawValue, 'qr_scan');
+            let detected = null;
+            if (detector && videoRef.current.readyState >= 2) {
+              const codes = await detector.detect(videoRef.current);
+              if (codes.length && codes[0].rawValue) detected = codes[0].rawValue;
+            }
+            if (!detected && videoRef.current.readyState >= 2) {
+              detected = decodeCanvas(videoRef.current);
+            }
+            if (detected) {
+              await verifyCode(detected, 'qr_scan');
               return;
             }
           } catch {
             /* ignore transient frame decode errors */
           }
-          if (!cancelled) timer = setTimeout(tick, 350);
+          if (!cancelled) timer = setTimeout(tick, 250);
         };
-        timer = setTimeout(tick, 400);
+        timer = setTimeout(tick, 350);
       } catch (err) {
-        setError(t('Camera unavailable: {msg}. Use wristband code below.', { msg: err.message }));
+        setError(t('Camera unavailable: {msg}. Use photo scan or wristband code below.', { msg: err.message }));
         setCameraActive(false);
       }
     }
@@ -105,6 +144,35 @@ export default function QrVerifyModal({ expectedResident = null, onVerified, onC
       stopCamera();
     };
   }, [cameraActive, cameraSupported, stopCamera, t, verifyCode]);
+
+  async function handlePhotoUpload(e) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    setBusy(true);
+    try {
+      const bitmap = await createImageBitmap(file);
+      const maxDim = 1000;
+      const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const hit = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
+      if (!hit?.data) {
+        setError(t('Could not detect a QR code in that photo. Try moving closer with good lighting.'));
+        setBusy(false);
+        return;
+      }
+      await verifyCode(hit.data, 'qr_scan');
+    } catch (err) {
+      setError(t('Could not read photo: {msg}', { msg: err.message }));
+      setBusy(false);
+    }
+  }
 
   function handleSubmit(e) {
     e.preventDefault();
@@ -130,27 +198,44 @@ export default function QrVerifyModal({ expectedResident = null, onVerified, onC
           {t('Scan the resident bedside/wristband QR code or enter the wristband ID (e.g. EC-RES-0001).')}
         </p>
 
-        {cameraSupported && (
-          <div style={{ margin: '0.7rem 0' }}>
-            {!cameraActive ? (
-              <button
-                type="button"
-                className="btn btn-outline btn-small"
-                onClick={() => { setError(''); setCameraActive(true); }}
-                style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem' }}
-              >
-                <Camera size={17} aria-hidden="true" /> {t('Open camera QR scanner')}
+        <div style={{ margin: '0.7rem 0', display: 'grid', gap: '0.45rem' }}>
+          {cameraSupported && !cameraActive && (
+            <button
+              type="button"
+              className="btn btn-outline btn-small"
+              onClick={() => { setError(''); setCameraActive(true); }}
+              style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem' }}
+            >
+              <Camera size={17} aria-hidden="true" /> {t('Open camera QR scanner')}
+            </button>
+          )}
+          {cameraActive && (
+            <div className="qr-scanner-box">
+              <video ref={videoRef} playsInline muted autoPlay className="qr-video" />
+              <button type="button" className="btn btn-ghost btn-small" onClick={stopCamera} style={{ marginTop: '0.4rem', width: '100%' }}>
+                {t('Stop camera')}
               </button>
-            ) : (
-              <div className="qr-scanner-box">
-                <video ref={videoRef} playsInline muted className="qr-video" />
-                <button type="button" className="btn btn-ghost btn-small" onClick={stopCamera} style={{ marginTop: '0.4rem', width: '100%' }}>
-                  {t('Stop camera')}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={handlePhotoUpload}
+            style={{ display: 'none' }}
+          />
+          <button
+            type="button"
+            className="btn btn-ghost btn-small"
+            disabled={busy}
+            onClick={() => fileInputRef.current?.click()}
+            style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem' }}
+          >
+            <ImageUp size={16} aria-hidden="true" /> {t('Snap / upload QR photo')}
+          </button>
+        </div>
 
         <form onSubmit={handleSubmit}>
           <label htmlFor="qrv-input">{t('Wristband code or QR payload')}</label>
