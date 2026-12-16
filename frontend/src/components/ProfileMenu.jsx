@@ -73,7 +73,7 @@ export default function ProfileMenu({ variant = 'down', showLabel = false }) {
         aria-label={t('View profile')}
         title={t('View profile')}
       >
-        <Avatar user={user} size={variant === 'up' ? 38 : 36} />
+        <Avatar user={user} size={variant === 'up' ? 38 : 41} />
         {showLabel && (
           <span className="who">
             <span className="who-name">{user.name}</span>
