@@ -41,7 +41,7 @@ export default function Layout() {
   const navLink = (l, withActiveEnd) => {
     const Icon = ICONS[l.icon] || Home;
     return (
-      <NavLink key={l.to} to={l.to} end={withActiveEnd && l.to === home}>
+      <NavLink key={l.to} to={l.to} end={withActiveEnd && l.to === home} aria-label={t(l.label)}>
         <Icon size={22} strokeWidth={2} aria-hidden="true" />
         <span>{t(l.label)}</span>
       </NavLink>
@@ -81,7 +81,7 @@ export default function Layout() {
           </span>
         </div>
         <div className="topbar-controls">
-          <LanguageSelect />
+          <LanguageSelect hideLabel />
           <ThemeToggle className="icon-btn icon-btn-on-dark" />
           <ProfileMenu variant="down" />
         </div>

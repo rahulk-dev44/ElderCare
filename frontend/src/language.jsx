@@ -272,9 +272,9 @@ export function LanguageProvider({ children }) {
   return <Language.Provider value={{ language, setLanguage, t }}>{children}</Language.Provider>;
 }
 
-export function LanguageSelect() {
+export function LanguageSelect({ hideLabel = false }) {
   const { language, setLanguage, t } = useLanguage();
-  return <label className="language-select">{t('Language')}
+  return <label className="language-select">{hideLabel ? <span className="sr-only">{t('Language')}</span> : t('Language')}
     <select value={language} onChange={event => setLanguage(event.target.value)}>
       <option value="en" lang="en">English</option>
       <option value="hi" lang="hi">हिन्दी</option>

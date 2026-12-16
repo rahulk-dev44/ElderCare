@@ -44,8 +44,16 @@ button, input, select { font: inherit; }
 .whoami { display: block; font-size: 0.8rem; opacity: 0.85; text-transform: capitalize; }
 .content { flex: 1; width: 100%; max-width: 640px; margin: 0 auto; padding: 1rem 1rem 5.5rem; }
 .tabbar { position: fixed; bottom: 0; left: 0; right: 0; background: var(--surface); border-top: 1px solid var(--line); display: flex; z-index: 5; }
-.tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; text-align: center; padding: 0.55rem 0.2rem calc(0.55rem + env(safe-area-inset-bottom, 0px)); color: var(--muted); text-decoration: none; font-weight: 600; font-size: 0.78rem; line-height: 1.1; white-space: nowrap; }
+.tabbar a { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; text-align: center; padding: 0.55rem 0.2rem calc(0.55rem + env(safe-area-inset-bottom, 0px)); color: var(--muted); text-decoration: none; font-weight: 600; font-size: 0.78rem; line-height: 1.1; }
+.tabbar a span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tabbar a.active { color: var(--teal); box-shadow: inset 0 3px 0 var(--teal); }
+/* Small phones: 8 tabs (manager) cannot fit labels — icon-only tabs
+   (the accessible name comes from aria-label on the NavLink). */
+@media (max-width: 600px) {
+  .tabbar a { gap: 0; padding: 0.65rem 0.15rem calc(0.65rem + env(safe-area-inset-bottom, 0px)); }
+  .tabbar a span { display: none; }
+}
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 /* icon-only buttons (logout) */
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--teal-d); cursor: pointer; flex: none; }
 .icon-btn-on-dark { background: rgba(255, 255, 255, 0.15); border-color: transparent; color: #fff; }
