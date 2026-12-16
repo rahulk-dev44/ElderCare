@@ -30,6 +30,14 @@ html { scroll-behavior: smooth; }
 .landing-signin { text-decoration: none; display: inline-flex; align-items: center; }
 @media (max-width: 640px) {
   .landing-nav a:not(.btn) { display: none; }
+  .landing-header { padding: 0.65rem 0.9rem; gap: 0.6rem; }
+  .landing-nav { gap: 0.55rem; }
+  .landing-brand { font-size: 1.08rem; }
+  .landing-nav .language-select select { min-height: 40px; padding: 0.25rem 0.4rem; }
+}
+@media (max-width: 430px) {
+  /* hero CTA + the sign-in card directly below cover this */
+  .landing-signin { display: none; }
 }
 
 /* ---------- hero ---------- */
@@ -81,6 +89,25 @@ html { scroll-behavior: smooth; }
 .hero-card-body { padding: 1.4rem 1.6rem 1.6rem; }
 .hero-card-body .login-form h2 { font-size: 1.4rem; margin-bottom: 0.2rem; }
 .hero-card-body .login-form .btn-block { margin-top: 1.1rem; }
+
+/* ---------- small screens ---------- */
+@media (max-width: 640px) {
+  .hero { padding: 1.6rem 1rem 2.2rem; gap: 1.8rem; }
+  .hero-text h1 { font-size: clamp(1.85rem, 9vw, 2.3rem); }
+  .hero-sub { font-size: 1.02rem; }
+  .hero-ctas { gap: 0.6rem; }
+  .hero-cta { flex: 1 1 140px; }
+  .hero-card { border-radius: 16px; }
+  .hero-card-media img { height: 160px; }
+  .hero-card-body { padding: 1.1rem 1.1rem 1.3rem; }
+  .landing-section { padding: 2.2rem 1rem; }
+  .feature-grid { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); }
+  .landing-footer { padding: 1.4rem 1rem 1.8rem; }
+}
+@media (max-width: 380px) {
+  .float-chip small { display: none; }
+  .float-icon { width: 28px; height: 28px; }
+}
 
 /* ---------- sections ---------- */
 .landing-section { max-width: 1180px; margin: 0 auto; padding: 3.2rem 1.25rem; scroll-margin-top: 80px; }
