@@ -17,3 +17,7 @@
    is loaded after people.css. Two classes beat one, so these always win. */
 .btn.btn-outline { border: 2px solid var(--teal); }
 .btn.btn-danger { border: 2px solid var(--bad); }
+
+/* Phones: stack two-column form fields (this file loads after people.css,
+   whose own ≤460px collapse would otherwise be overridden). */
+@media (max-width: 560px) { .two-col { grid-template-columns: 1fr; } }

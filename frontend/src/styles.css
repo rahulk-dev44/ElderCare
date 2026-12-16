@@ -28,7 +28,8 @@
 [data-theme="dark"] .toast-warn { background: #422f04; color: #fde68a; }
 [data-theme="dark"] .toast-error { background: #481418; color: #fecaca; }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.45; }
+img { max-width: 100%; }
+body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: var(--ink); background: var(--bg); line-height: 1.45; overflow-x: clip; }
 h1, h2, h3 { margin: 0; }
 h2 { font-size: 1.35rem; color: var(--teal-d); }
 button, input, select { font: inherit; }
@@ -146,9 +147,9 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px 
 .topbar-controls { display: flex; align-items: center; gap: 0.5rem; flex: none; }
 @media (max-width: 420px) { .topbar .whoami { display: none; } }
 .language-select { display: inline-flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.85rem; font-weight: 600; color: var(--muted); }
-.language-select select { width: auto; min-height: 42px; padding: 0.3rem 0.5rem; background: var(--surface); }
+.language-select select { width: auto; min-height: 42px; padding: 0.3rem 0.5rem; background: var(--surface); font-size: 16px; /* 16px prevents iOS focus zoom */ }
 .topbar .language-select { color: #fff; }
-.topbar .language-select select { min-height: 46px; font-size: 0.95rem; background: rgba(255, 255, 255, 0.15); border-color: transparent; color: #fff; }
+.topbar .language-select select { min-height: 46px; font-size: 16px; background: rgba(255, 255, 255, 0.15); border-color: transparent; color: #fff; }
 .topbar .language-select select option { color: #111827; }
 .sidebar .language-select { padding: 0; }
 .sidebar .language-select select { flex: 1; min-height: 42px; }
@@ -185,8 +186,10 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px 
 .profile-btn:hover { opacity: 0.88; }
 .profile-pop {
   position: absolute; z-index: 40; width: min(88vw, 330px);
-  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+  background: var(--surface); color: var(--ink); /* explicit: the top bar sets white text, which would hide values on white */
+  border: 1px solid var(--line); border-radius: 16px;
   box-shadow: 0 20px 44px -12px rgba(0, 0, 0, 0.4); padding: 1rem; text-align: left;
+  max-height: calc(100dvh - 110px); overflow-y: auto;
 }
 .profile-pop-up { bottom: calc(100% + 10px); left: 0; }
 .profile-pop-down { top: calc(100% + 10px); right: 0; }
@@ -221,6 +224,19 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px 
 .modal-head { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 0.4rem; }
 .modal-head h3 { margin: 0; font-size: 1.15rem; flex: 1; }
 .timing-disabled { opacity: 0.5; }
+
+/* ---------- small-phone polish ---------- */
+@media (max-width: 560px) {
+  .modal-overlay { padding: 0.6rem; }
+  .modal-card { padding: 1rem; border-radius: 14px; }
+  .edit-photo-row { flex-direction: column; align-items: flex-start; }
+  .edit-presets { width: 100%; }
+}
+@media (max-width: 380px) {
+  .topbar { padding: 0.7rem; }
+  .topbar .icon-btn { width: 42px; height: 42px; }
+  .content { padding-inline: 0.8rem; }
+}
 .modal-card textarea {
   width: 100%; padding: 0.7rem 0.8rem; border: 1px solid var(--line); border-radius: 10px;
   background: var(--surface); color: inherit; font: inherit; min-height: 64px; resize: vertical;

@@ -14,3 +14,8 @@
 .med-table td { padding: 0.35rem 0.3rem; border-top: 1px solid var(--line); }
 .med-table td:not(:first-child), .med-table th:not(:first-child) { text-align: right; white-space: nowrap; }
 .late { color: var(--warn); font-weight: 600; }
+
+/* Phones: history date range stacks; the medicine table scrolls sideways
+   instead of stretching the page. */
+@media (max-width: 480px) { .hist-dates { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { .med-table { display: block; overflow-x: auto; } }
