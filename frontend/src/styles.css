@@ -60,6 +60,16 @@ button, input, select { font: inherit; }
   .tabbar svg { width: 27px; height: 27px; }
 }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* popup naming the tapped bottom-bar tab, shown just above the bar */
+.tab-toast {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(4.9rem + env(safe-area-inset-bottom, 0px));
+  background: var(--ink); color: var(--bg); font-weight: 700; font-size: 0.92rem;
+  padding: 0.5rem 1.05rem; border-radius: 999px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);
+  z-index: 45; pointer-events: none; animation: tabPop 0.18s ease-out;
+}
+@keyframes tabPop { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@media (prefers-reduced-motion: reduce) { .tab-toast { animation: none; } }
 /* icon-only buttons (logout) */
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--teal-d); cursor: pointer; flex: none; }
 .icon-btn-on-dark { background: rgba(255, 255, 255, 0.15); border-color: transparent; color: #fff; }

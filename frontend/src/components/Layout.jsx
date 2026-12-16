@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { NavLink, Navigate, Outlet } from 'react-router-dom';
 import {
   CalendarCheck, ClipboardList, ClipboardPlus, Home, LayoutDashboard, LogOut,
@@ -37,10 +38,20 @@ export default function Layout() {
   const home = roleHome[user.role];
   const roleLabel = t(user.role.charAt(0).toUpperCase() + user.role.slice(1));
 
-  const navLink = (l, withActiveEnd) => {
+  // Mobile tab-pressed popup: names the tapped tab above the bottom bar
+  // (tabs are icon-only on small phones, so this confirms where you landed).
+  const [tabToast, setTabToast] = useState(null);
+  const tabTimer = useRef(null);
+  const showTabToast = (label) => {
+    clearTimeout(tabTimer.current);
+    setTabToast({ label, nonce: Date.now() });
+    tabTimer.current = setTimeout(() => setTabToast(null), 1400);
+  };
+
+  const navLink = (l, withActiveEnd, onClick) => {
     const Icon = ICONS[l.icon] || Home;
     return (
-      <NavLink key={l.to} to={l.to} end={withActiveEnd && l.to === home} aria-label={t(l.label)}>
+      <NavLink key={l.to} to={l.to} end={withActiveEnd && l.to === home} aria-label={t(l.label)} onClick={onClick}>
         <Icon size={22} strokeWidth={2} aria-hidden="true" />
         <span>{t(l.label)}</span>
       </NavLink>
@@ -93,8 +104,11 @@ export default function Layout() {
       {/* Mobile bottom tabs (hidden on desktop) */}
       {links.length > 1 && (
         <nav className="tabbar" aria-label={t('Main menu')}>
-          {links.map((l) => navLink(l, true))}
+          {links.map((l) => navLink(l, true, () => showTabToast(t(l.label))))}
         </nav>
+      )}
+      {tabToast && (
+        <div key={tabToast.nonce} className="tab-toast" role="status">{tabToast.label}</div>
       )}
     </div>
   );
