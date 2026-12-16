@@ -211,6 +211,7 @@ input:focus, select:focus, button:focus-visible, a:focus-visible { outline: 3px 
 .profile-actions { display: flex; gap: 0.5rem; margin-top: 0.7rem; }
 .profile-actions .btn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; }
 .profile-logout { margin-top: 1rem; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; }
+.profile-settings { margin-top: 0.7rem; }
 /* modal popup (manager edit-staff dialog) */
 .modal-overlay {
   position: fixed; inset: 0; z-index: 60; background: rgba(8, 20, 20, 0.55);

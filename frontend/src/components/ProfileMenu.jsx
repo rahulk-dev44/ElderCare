@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, LogOut, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Camera, LogOut, Settings, X } from 'lucide-react';
 import api, { errorMessage } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { useLanguage } from '../language';
@@ -13,6 +14,7 @@ const LOCALES = { en: 'en-IN', hi: 'hi-IN', kn: 'kn-IN' };
 // name label) and the mobile top bar (variant="down", avatar only).
 export default function ProfileMenu({ variant = 'down', showLabel = false }) {
   const { user, logout, updateUser } = useAuth();
+  const navigate = useNavigate();
   const { t, language } = useLanguage();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -155,6 +157,15 @@ export default function ProfileMenu({ variant = 'down', showLabel = false }) {
           </>
           )}
 
+          {user.role === 'manager' && (
+            <button
+              type="button"
+              className="btn btn-outline btn-block profile-logout profile-settings"
+              onClick={() => { setOpen(false); navigate('/manager/settings'); }}
+            >
+              <Settings size={17} aria-hidden="true" /> {t('Settings')}
+            </button>
+          )}
           <button type="button" className="btn btn-outline btn-block profile-logout" onClick={logout}>
             <LogOut size={17} aria-hidden="true" /> {t('Log out')}
           </button>
