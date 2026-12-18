@@ -74,7 +74,7 @@ export default function Landing() {
         <nav className="landing-nav" aria-label={t('Main menu')}>
           <a href="#features">{t('Features')}</a>
           <a href="#how">{t('How it works')}</a>
-          <LanguageSelect />
+          <LanguageSelect hideLabel />
           <ThemeToggle />
           <a className="btn btn-primary btn-small landing-signin" href="#login">{t('Sign in')}</a>
         </nav>
