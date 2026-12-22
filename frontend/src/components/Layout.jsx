@@ -64,7 +64,7 @@ export default function Layout() {
       <aside className="sidebar">
         <div className="sidebar-brand">
           <span className="brand-icon"><Pill size={20} aria-hidden="true" /></span>
-          MedCare
+          ElderCare
         </div>
         <nav className="sidebar-nav" aria-label={t('Main menu')}>
           {links.map((l) => navLink(l, true))}
@@ -86,7 +86,7 @@ export default function Layout() {
         <div className="topbar-brand">
           <span className="brand-icon brand-icon-sm"><Pill size={17} aria-hidden="true" /></span>
           <span>
-            <strong>MedCare</strong>
+            <strong>ElderCare</strong>
             <span className="whoami">{user.name} &middot; {roleLabel}</span>
           </span>
         </div>

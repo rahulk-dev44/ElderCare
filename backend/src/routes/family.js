@@ -161,7 +161,7 @@ router.get('/residents/:id/digest', authenticate, requireRole('manager', 'doctor
   const portalUrl = tokRow?.family_token ? `${baseUrl}/family/${tokRow.family_token}` : null;
 
   const lines = [
-    `MedCare Weekly Care Update — ${r.name}`,
+    `ElderCare Weekly Care Update — ${r.name}`,
     `Caregiver: ${r.caregiver_name || 'Care Team'}`,
     `7-day medication adherence: ${data.adherence_7d.pct !== null ? `${data.adherence_7d.pct}% (${data.adherence_7d.given} given, ${data.adherence_7d.missed} missed)` : 'No scheduled doses logged'}`,
     vParts.length ? `Latest vitals: ${vParts.join(', ')}` : 'Latest vitals: Not recorded recently',

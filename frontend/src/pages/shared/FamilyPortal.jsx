@@ -25,7 +25,7 @@ export default function FamilyPortal() {
       <header className="topbar">
         <div className="topbar-brand">
           <div>
-            <strong>MedCare — {t('Family Care Update')}</strong>
+            <strong>ElderCare — {t('Family Care Update')}</strong>
             <span className="whoami">{t('Read-only resident summary')}</span>
           </div>
         </div>

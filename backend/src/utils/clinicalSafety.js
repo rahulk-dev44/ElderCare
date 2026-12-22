@@ -219,14 +219,15 @@ function parseInlineVital(raw) {
 }
 
 /**
- * Parses either a raw wristband code ("EC-RES-0001") or QR URI ("MEDCARE:RES:1:EC-RES-0001").
+ * Parses either a raw wristband code ("EC-RES-0001") or QR URI ("ELDERCARE:RES:1:EC-RES-0001").
  */
 function parseWristbandPayload(raw) {
   if (typeof raw !== 'string') return null;
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const parts = trimmed.split(':');
-  if (parts.length === 4 && parts[0].toUpperCase() === 'MEDCARE' && parts[1].toUpperCase() === 'RES') {
+  const prefix = parts[0]?.toUpperCase();
+  if (parts.length === 4 && (prefix === 'ELDERCARE' || prefix === 'MEDCARE') && parts[1].toUpperCase() === 'RES') {
     const resId = Number(parts[2]);
     return {
       residentId: Number.isInteger(resId) && resId > 0 ? resId : null,

@@ -25,7 +25,7 @@ function buildMarPdf({ resident, month, daysInMonth, rows, generatedBy }) {
       bufferPages: true,
       info: {
         Title: `MAR ${month} - ${resident.name}`,
-        Author: generatedBy || 'MedCare Manager',
+        Author: generatedBy || 'ElderCare Manager',
         Subject: 'Monthly Medication Administration Record',
       },
     });
@@ -160,7 +160,7 @@ function buildMarPdf({ resident, month, daysInMonth, rows, generatedBy }) {
       doc.switchToPage(i);
       const fy = doc.page.height - doc.page.margins.bottom + 4;
       doc.fillColor(COLORS.muted).font('Helvetica').fontSize(7.5)
-        .text(`MedCare MAR  |  ${resident.name}  |  ${month}`, pageLeft, fy, { width: contentWidth / 2, lineBreak: false });
+        .text(`ElderCare MAR  |  ${resident.name}  |  ${month}`, pageLeft, fy, { width: contentWidth / 2, lineBreak: false });
       doc.text(`Page ${i + 1} of ${range.count}`, pageLeft + contentWidth / 2, fy, {
         width: contentWidth / 2, align: 'right', lineBreak: false,
       });

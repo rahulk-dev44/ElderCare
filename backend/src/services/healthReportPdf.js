@@ -61,7 +61,7 @@ function buildHealthReportPdf({ resident, takenDoses, prescriptions, reports, vi
       bufferPages: true,
       info: {
         Title: `Health Report - ${resident.name}`,
-        Author: generatedBy || 'MedCare Doctor',
+        Author: generatedBy || 'ElderCare Doctor',
         Subject: 'Resident Health Report',
       },
     });
@@ -126,7 +126,7 @@ function buildHealthReportPdf({ resident, takenDoses, prescriptions, reports, vi
       .fillColor('#ffffff')
       .font('Helvetica-Bold')
       .fontSize(17)
-      .text('MedCare — Resident Health Report', pageLeft + 14, bannerTop + 11, {
+      .text('ElderCare — Resident Health Report', pageLeft + 14, bannerTop + 11, {
         width: contentWidth - 28,
       });
     doc
@@ -557,7 +557,7 @@ function buildHealthReportPdf({ resident, takenDoses, prescriptions, reports, vi
         .fillColor(COLORS.muted)
         .font('Helvetica')
         .fontSize(8)
-        .text(`MedCare  |  Health Report: ${resident.name}`, pageLeft, footerY, {
+        .text(`ElderCare  |  Health Report: ${resident.name}`, pageLeft, footerY, {
           width: contentWidth / 2,
           lineBreak: false,
         });

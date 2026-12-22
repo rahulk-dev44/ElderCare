@@ -54,8 +54,8 @@ export default function DueNow() {
 
   // Show the count in the browser tab, e.g. "(3) Due now"
   useEffect(() => {
-    document.title = doses && doses.length ? `(${doses.length}) Due now | MedCare` : 'MedCare';
-    return () => { document.title = 'MedCare'; };
+    document.title = doses && doses.length ? `(${doses.length}) Due now | ElderCare` : 'ElderCare';
+    return () => { document.title = 'ElderCare'; };
   }, [doses]);
 
   return (

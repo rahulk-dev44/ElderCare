@@ -1,5 +1,5 @@
 /**
- * Rich 60-day realistic dataset seeder for ElderCare (MedCare).
+ * Rich 60-day realistic dataset seeder for ElderCare.
  * Populates ~2 months of medication rounds, vitals trends, health reports,
  * clinical incidents, shift notes, FEFO medicine batches, stock logs,
  * WhatsApp alert logs, shift cover, and family portal links relative to CURDATE().
@@ -105,9 +105,14 @@ async function main() {
       `INSERT INTO residents
          (id, name, age, details, allergies, avatar_url, blood_group,
           emergency_contact_name, emergency_contact_relation, emergency_contact_phone,
-          family_token, family_digest_opt_in, caregiver_id, is_active, created_at)
+          family_token, family_digest_opt_in, wristband_code, caregiver_id, is_active, created_at)
        VALUES ?`,
-      [residents.map((r) => [...r, fmtDateTime(addDays(today, -60))])]);
+      [residents.map((r) => [
+        r[0], r[1], r[2], r[3], r[4], r[5], r[6],
+        r[7], r[8], r[9], r[10], r[11],
+        `EC-RES-${String(r[0]).padStart(4, '0')}`,
+        r[12], r[13], fmtDateTime(addDays(today, -60)),
+      ])]);
 
     // 3. Medicines (15 medicines, including low stock, <=7d supply, expiring soon, expired test med, and interaction candidates)
     const expFuture = (days) => fmtDate(addDays(today, days));
@@ -174,40 +179,40 @@ async function main() {
       'INSERT INTO stock_logs (medicine_id, user_id, change_amount, balance_after, reason, note, created_at) VALUES ?',
       [stockLogs]);
 
-    // 5. Prescriptions (active scheduled, active PRN, days_of_week, interval, and stopped/past for Renew testing)
+    // 5. Prescriptions (active scheduled, active PRN, days_of_week, interval, high-alert/5-rights, and stopped/past for Renew)
     const dAgo = (n) => fmtDate(addDays(today, -n));
-    // [id, resId, medId, docId, dosage, qty, instr, isPrn, maxDaily, holdRule, freqType, daysOfWeek, intervalDays, start, end, isActive]
+    // [id, resId, medId, docId, dosage, qty, instr, isPrn, maxDaily, holdRule, isHighAlert, preDoseVitalType, requiresWitness, freqType, daysOfWeek, intervalDays, start, end, isActive]
     const prescriptions = [
-      [1,  1,  2,  2, '500 mg',    1, 'After food',                      0, null, 'Hold if blood sugar < 70 mg/dL', 'daily',        null,    null, dAgo(56), null, 1],
-      [2,  1,  3,  2, '5 mg',      1, null,                              0, null, 'Hold if systolic BP < 100',      'daily',        null,    null, dAgo(56), null, 1],
-      [3,  1,  1,  2, '500 mg',    1, 'As needed for fever or body ache',1, 3,    null,                             'daily',        null,    null, dAgo(20), null, 1],
-      [4,  2,  5,  2, '75 mg',     1, 'After food',                      0, null, null,                             'daily',        null,    null, dAgo(55), null, 1],
-      [5,  2,  4,  2, '10 mg',     1, 'At bedtime',                      0, null, null,                             'daily',        null,    null, dAgo(55), null, 1],
-      [6,  3,  7,  5, '50 mcg',    1, 'Empty stomach',                   0, null, null,                             'daily',        null,    null, dAgo(54), null, 1],
-      [7,  3,  9,  5, '1 tablet',  1, 'After lunch',                     0, null, null,                             'daily',        null,    null, dAgo(54), null, 1],
-      [8,  3,  13, 5, '60000 IU',  1, 'Weekly Sunday supplement',        0, null, null,                             'days_of_week', '0',     null, dAgo(49), null, 1],
-      [9,  4,  8,  2, '50 mg',     1, null,                              0, null, 'Hold if systolic BP < 100',      'daily',        null,    null, dAgo(52), null, 1],
-      [10, 4,  1,  2, '500 mg',    1, 'For mild knee pain; max 3/day',   1, 3,    null,                             'daily',        null,    null, dAgo(30), null, 1],
-      [11, 5,  11, 2, '40 mg',     1, 'Before breakfast',                0, null, null,                             'daily',        null,    null, dAgo(45), null, 1],
-      [12, 6,  6,  2, '20 mg',     1, 'Before breakfast',                0, null, null,                             'daily',        null,    null, dAgo(55), null, 1],
-      [13, 6,  2,  2, '500 mg',    1, 'After food',                      0, null, 'Hold if blood sugar < 70 mg/dL', 'daily',        null,    null, dAgo(55), null, 1],
-      [14, 7,  10, 5, '500 mcg',   1, 'Alternate days',                  0, null, null,                             'interval',     null,    2,    dAgo(44), null, 1],
-      [15, 8,  3,  2, '5 mg',      1, null,                              0, null, 'Hold if systolic BP < 100',      'daily',        null,    null, dAgo(50), null, 1],
-      [16, 9,  4,  2, '10 mg',     1, 'At bedtime',                      0, null, null,                             'daily',        null,    null, dAgo(50), null, 1],
-      [17, 10, 8,  5, '50 mg',     1, null,                              0, null, null,                             'daily',        null,    null, dAgo(48), null, 1],
-      [18, 11, 11, 5, '40 mg',     1, 'Before breakfast',                0, null, null,                             'daily',        null,    null, dAgo(42), null, 1],
-      [19, 11, 13, 5, '60000 IU',  1, 'Mon / Thu bone support',          0, null, null,                             'days_of_week', '1,4',   null, dAgo(42), null, 1],
-      [20, 12, 2,  2, '500 mg',    1, 'After food',                      0, null, 'Hold if blood sugar < 70 mg/dL', 'daily',        null,    null, dAgo(40), null, 1],
-      [21, 12, 14, 2, '10 units',  1, 'Subcutaneous before dinner',      0, null, 'Hold if blood sugar < 90 mg/dL', 'daily',        null,    null, dAgo(35), null, 1],
+      [1,  1,  2,  2, '500 mg',    1, 'After food',                      0, null, 'Hold if blood sugar < 70 mg/dL', 0, 'blood_sugar', 0, 'daily',        null,    null, dAgo(56), null, 1],
+      [2,  1,  3,  2, '5 mg',      1, null,                              0, null, 'Hold if systolic BP < 100',      0, 'bp',          0, 'daily',        null,    null, dAgo(56), null, 1],
+      [3,  1,  1,  2, '500 mg',    1, 'As needed for fever or body ache',1, 3,    null,                             0, 'none',        0, 'daily',        null,    null, dAgo(20), null, 1],
+      [4,  2,  5,  2, '75 mg',     1, 'After food',                      0, null, null,                             0, 'none',        0, 'daily',        null,    null, dAgo(55), null, 1],
+      [5,  2,  4,  2, '10 mg',     1, 'At bedtime',                      0, null, null,                             0, 'none',        0, 'daily',        null,    null, dAgo(55), null, 1],
+      [6,  3,  7,  5, '50 mcg',    1, 'Empty stomach',                   0, null, null,                             0, 'none',        0, 'daily',        null,    null, dAgo(54), null, 1],
+      [7,  3,  9,  5, '1 tablet',  1, 'After lunch',                     0, null, null,                             0, 'none',        0, 'daily',        null,    null, dAgo(54), null, 1],
+      [8,  3,  13, 5, '60000 IU',  1, 'Weekly Sunday supplement',        0, null, null,                             0, 'none',        0, 'days_of_week', '0',     null, dAgo(49), null, 1],
+      [9,  4,  8,  2, '50 mg',     1, null,                              0, null, 'Hold if systolic BP < 100',      0, 'bp',          0, 'daily',        null,    null, dAgo(52), null, 1],
+      [10, 4,  1,  2, '500 mg',    1, 'For mild knee pain; max 3/day',   1, 3,    null,                             0, 'none',        0, 'daily',        null,    null, dAgo(30), null, 1],
+      [11, 5,  11, 2, '40 mg',     1, 'Before breakfast',                0, null, null,                             0, 'none',        0, 'daily',        null,    null, dAgo(45), null, 1],
+      [12, 6,  6,  2, '20 mg',     1, 'Before breakfast',                0, null, null,                             0, 'none',        0, 'daily',        null,    null, dAgo(55), null, 1],
+      [13, 6,  2,  2, '500 mg',    1, 'After food',                      0, null, 'Hold if blood sugar < 70 mg/dL', 0, 'blood_sugar', 0, 'daily',        null,    null, dAgo(55), null, 1],
+      [14, 7,  10, 5, '500 mcg',   1, 'Alternate days',                  0, null, null,                             0, 'none',        0, 'interval',     null,    2,    dAgo(44), null, 1],
+      [15, 8,  3,  2, '5 mg',      1, null,                              0, null, 'Hold if systolic BP < 100',      0, 'bp',          0, 'daily',        null,    null, dAgo(50), null, 1],
+      [16, 9,  4,  2, '10 mg',     1, 'At bedtime',                      0, null, null,                             0, 'none',        0, 'daily',        null,    null, dAgo(50), null, 1],
+      [17, 10, 8,  5, '50 mg',     1, null,                              0, null, null,                             0, 'none',        0, 'daily',        null,    null, dAgo(48), null, 1],
+      [18, 11, 11, 5, '40 mg',     1, 'Before breakfast',                0, null, null,                             0, 'none',        0, 'daily',        null,    null, dAgo(42), null, 1],
+      [19, 11, 13, 5, '60000 IU',  1, 'Mon / Thu bone support',          0, null, null,                             0, 'none',        0, 'days_of_week', '1,4',   null, dAgo(42), null, 1],
+      [20, 12, 2,  2, '500 mg',    1, 'After food',                      0, null, 'Hold if blood sugar < 70 mg/dL', 0, 'blood_sugar', 0, 'daily',        null,    null, dAgo(40), null, 1],
+      [21, 12, 14, 2, '10 units',  1, 'Subcutaneous before dinner',      0, null, 'Hold if blood sugar < 90 mg/dL', 1, 'blood_sugar', 1, 'daily',        null,    null, dAgo(35), null, 1],
       // Past / stopped prescriptions for history + Renew button
-      [22, 5,  1,  2, '500 mg',    1, 'Short post-sprain pain course',   0, null, null,                             'daily',        null,    null, dAgo(45), dAgo(32), 0],
-      [23, 1,  10, 5, '500 mcg',   1, 'Completed 30-day B12 boost',      0, null, null,                             'daily',        null,    null, dAgo(58), dAgo(28), 0],
+      [22, 5,  1,  2, '500 mg',    1, 'Short post-sprain pain course',   0, null, null,                             0, 'none',        0, 'daily',        null,    null, dAgo(45), dAgo(32), 0],
+      [23, 1,  10, 5, '500 mcg',   1, 'Completed 30-day B12 boost',      0, null, null,                             0, 'none',        0, 'daily',        null,    null, dAgo(58), dAgo(28), 0],
     ];
     await conn.query(
       `INSERT INTO prescriptions
          (id, resident_id, medicine_id, doctor_id, dosage, quantity_per_dose, instructions,
-          is_prn, max_daily_doses, hold_rule, frequency_type, days_of_week, interval_days,
-          start_date, end_date, is_active, created_at)
+          is_prn, max_daily_doses, hold_rule, is_high_alert, pre_dose_vital_type, requires_witness,
+          frequency_type, days_of_week, interval_days, start_date, end_date, is_active, created_at)
        VALUES ?`,
       [prescriptions.map((p) => [...p, fmtDateTime(addDays(today, -58))])]);
 
@@ -265,40 +270,51 @@ async function main() {
 
       for (const [sId, prescId, timeStr] of schedules) {
         const p = prescMap.get(prescId);
-        const startStr = p[13];
-        const endStr = p[14];
+        const startStr = p[16];
+        const endStr = p[17];
         if (dayStr < startStr) continue;
         if (endStr && dayStr > endStr) continue;
 
-        const freqType = p[10];
+        const freqType = p[13];
         if (freqType === 'days_of_week') {
-          const allowed = String(p[11]).split(',').map(Number);
+          const allowed = String(p[14]).split(',').map(Number);
           if (!allowed.includes(weekday)) continue;
         } else if (freqType === 'interval') {
           const startDateObj = new Date(`${startStr}T00:00:00`);
           const diffDays = Math.round((dayDate - startDateObj) / 86400000);
-          if (diffDays % p[12] !== 0) continue;
+          if (diffDays % p[15] !== 0) continue;
         }
 
         const [hh, mm] = timeStr.split(':').map(Number);
         const schedDt = new Date(dayDate);
         schedDt.setHours(hh, mm, 0, 0);
         const cgId = residentCaregiverMap.get(p[1]) || 3;
+        const requiresWitness = p[12] === 1;
+        const hasSafetyCheck = p[10] === 1 || p[11] !== 'none' || requiresWitness;
+        const witnessName = requiresWitness ? (cgId === 6 ? 'Suresh Kumar' : 'Priya Nair') : null;
+        const pickVerifiedMethod = () => {
+          const v = rand();
+          if (hasSafetyCheck) return v < 0.55 ? 'qr_scan' : 'five_rights';
+          if (v < 0.45) return 'qr_scan';
+          if (v < 0.65) return 'manual_code';
+          if (v < 0.8) return 'five_rights';
+          return 'none';
+        };
 
         if (dayOffset === 0) {
           // Today: leave upcoming / near-now slots pending so caregivers can test Given/Not-Given/Batch-Give!
           const schedMins = hh * 60 + mm;
           const nowMins = curHour * 60 + curMin;
           if (schedMins >= nowMins - 20) {
-            doseRows.push([sId, null, fmtDateTime(schedDt), 'pending', null, null, null]);
+            doseRows.push([sId, null, fmtDateTime(schedDt), 'pending', null, null, null, 'none', null]);
           } else {
             // Earlier morning slot today
             const r = rand();
-            if (r < 0.85) {
+            if (r < 0.88) {
               const givenDt = new Date(schedDt.getTime() + Math.floor(rand() * 14 + 2) * 60000);
-              doseRows.push([sId, null, fmtDateTime(schedDt), 'given', fmtDateTime(givenDt), cgId, null]);
+              doseRows.push([sId, null, fmtDateTime(schedDt), 'given', fmtDateTime(givenDt), cgId, null, pickVerifiedMethod(), witnessName]);
             } else {
-              doseRows.push([sId, null, fmtDateTime(schedDt), 'missed', null, cgId, missedReasons[Math.floor(rand() * missedReasons.length)]]);
+              doseRows.push([sId, null, fmtDateTime(schedDt), 'missed', null, cgId, missedReasons[Math.floor(rand() * missedReasons.length)], 'none', null]);
             }
           }
           continue;
@@ -310,12 +326,17 @@ async function main() {
         if (r < missProb) {
           const note = missedReasons[Math.floor(rand() * missedReasons.length)];
           const by = note === 'Not given in time' ? null : cgId;
-          doseRows.push([sId, null, fmtDateTime(schedDt), 'missed', null, by, note]);
+          doseRows.push([sId, null, fmtDateTime(schedDt), 'missed', null, by, note, 'none', null]);
+        } else if (p[9] && r < missProb + 0.03) {
+          const holdNote = p[11] === 'bp'
+            ? 'Held: pre-dose systolic BP 94 mmHg (< 100)'
+            : 'Held: pre-dose blood sugar 66 mg/dL (< 70)';
+          doseRows.push([sId, null, fmtDateTime(schedDt), 'held', null, cgId, holdNote, 'five_rights', witnessName]);
         } else {
           // 12% of given doses logged 16-24 min late (so DoseHistory "Late" badge appears naturally!)
           const delayMin = rand() < 0.12 ? Math.floor(16 + rand() * 9) : Math.floor(1 + rand() * 13);
           const givenDt = new Date(schedDt.getTime() + delayMin * 60000);
-          doseRows.push([sId, null, fmtDateTime(schedDt), 'given', fmtDateTime(givenDt), cgId, null]);
+          doseRows.push([sId, null, fmtDateTime(schedDt), 'given', fmtDateTime(givenDt), cgId, null, pickVerifiedMethod(), witnessName]);
         }
       }
     }
@@ -324,18 +345,18 @@ async function main() {
     for (const dBack of [27, 21, 14, 9, 3]) {
       const dt = addDays(today, -dBack);
       dt.setHours(15, 20, 0, 0);
-      doseRows.push([null, 3, fmtDateTime(dt), 'given', fmtDateTime(dt), 3, 'Mild evening fever']);
+      doseRows.push([null, 3, fmtDateTime(dt), 'given', fmtDateTime(dt), 3, 'Mild evening fever', 'qr_scan', null]);
     }
     for (const dBack of [25, 16, 6]) {
       const dt = addDays(today, -dBack);
       dt.setHours(11, 10, 0, 0);
-      doseRows.push([null, 10, fmtDateTime(dt), 'given', fmtDateTime(dt), 3, 'Post-walk knee discomfort']);
+      doseRows.push([null, 10, fmtDateTime(dt), 'given', fmtDateTime(dt), 3, 'Post-walk knee discomfort', 'five_rights', null]);
     }
 
     // Chunk insert dose_logs
     for (let i = 0; i < doseRows.length; i += 250) {
       await conn.query(
-        'INSERT INTO dose_logs (schedule_id, prescription_id, scheduled_at, status, given_at, given_by, note) VALUES ?',
+        'INSERT INTO dose_logs (schedule_id, prescription_id, scheduled_at, status, given_at, given_by, note, verified_method, witness_name) VALUES ?',
         [doseRows.slice(i, i + 250)]);
     }
 
@@ -358,7 +379,7 @@ async function main() {
     for (let resId = 1; resId <= 12; resId += 1) {
       const baseV = vitalProfiles[resId];
       const cgId = residentCaregiverMap.get(resId) || 3;
-      const offsets = [-54, -48, -42, -36, -30, -24, -18, -12, -6, -1];
+      const offsets = [-42, -36, -31, -27, -23, -19, -15, -11, -8, -5, -3, -1];
       offsets.forEach((off, idx) => {
         const dt = addDays(today, off);
         dt.setHours(8 + (idx % 3), 15 + (resId % 4) * 10, 0, 0);
@@ -446,7 +467,7 @@ async function main() {
          JOIN users u ON u.id = r.caregiver_id
         WHERE u.whatsapp_opt_in = 1
         ORDER BY d.scheduled_at DESC
-        LIMIT 10`);
+        LIMIT 24`);
     const alertStatuses = ['delivered', 'delivered', 'sent', 'delivered', 'failed', 'sent', 'delivered', 'queued', 'delivered', 'sent'];
     if (sampleDoses.length) {
       const alertRows = sampleDoses.map((d, idx) => {

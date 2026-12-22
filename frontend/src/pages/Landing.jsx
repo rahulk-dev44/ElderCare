@@ -6,7 +6,7 @@ import { LanguageSelect, useLanguage } from '../language';
 import { ThemeToggle } from '../theme';
 import './landing.css';
 
-// Public homepage for MedCare: what the system does, and sign-in for staff.
+// Public homepage for ElderCare: what the system does, and sign-in for staff.
 // Shown at / and /login while signed out (see App.jsx). Once signed in,
 // users are redirected to their role home and never see this page.
 // All user-visible text goes through t() (src/language.jsx): English keys
@@ -69,7 +69,7 @@ export default function Landing() {
       <header className="landing-header">
         <a className="landing-brand" href="#top">
           <span className="brand-icon" aria-hidden="true"><Pill size={20} /></span>
-          MedCare
+          ElderCare
         </a>
         <nav className="landing-nav" aria-label={t('Main menu')}>
           <a href="#features">{t('Features')}</a>
@@ -86,7 +86,7 @@ export default function Landing() {
           <p className="eyebrow">{t('Medicine management for old-age homes')}</p>
           <h1>{t('Every dose on time.')}<br />{t('Every resident cared for.')}</h1>
           <p className="hero-sub">
-            {t('MedCare organises the daily medicine round — schedules, caregiver reminders on WhatsApp, stock levels and missed-dose tracking — so nothing depends on memory or paper registers.')}
+            {t('ElderCare organises the daily medicine round — schedules, caregiver reminders on WhatsApp, stock levels and missed-dose tracking — so nothing depends on memory or paper registers.')}
           </p>
           <ul className="hero-checklist">
             {CHECKLIST.map((item) => (
@@ -94,7 +94,7 @@ export default function Landing() {
             ))}
           </ul>
           <div className="hero-ctas">
-            <a className="btn btn-primary hero-cta" href="#login">{t('Sign in to MedCare')}</a>
+            <a className="btn btn-primary hero-cta" href="#login">{t('Sign in to ElderCare')}</a>
             <a className="btn btn-outline hero-cta" href="#features">{t('See how it helps')}</a>
           </div>
         </div>
@@ -125,7 +125,7 @@ export default function Landing() {
 
       {/* ---------- features ---------- */}
       <section className="landing-section" id="features">
-        <p className="eyebrow">{t('Why MedCare')}</p>
+        <p className="eyebrow">{t('Why ElderCare')}</p>
         <h2>{t('Built for the daily medicine round')}</h2>
         <div className="feature-grid">
           {FEATURES.map((f) => (
@@ -166,7 +166,7 @@ export default function Landing() {
           <p className="eyebrow">{t('Less paperwork, more care')}</p>
           <h2>{t('Time saved at the desk is time spent with residents')}</h2>
           <p className="split-text">
-            {t('Registers, memory and end-of-day reconciliation are where doses get missed. MedCare keeps one shared, always-current record of the round — who was given what, when, and what still needs attention — so staff can spend their time on care, not paperwork.')}
+            {t('Registers, memory and end-of-day reconciliation are where doses get missed. ElderCare keeps one shared, always-current record of the round — who was given what, when, and what still needs attention — so staff can spend their time on care, not paperwork.')}
           </p>
         </div>
         <div className="split-media">
@@ -178,9 +178,9 @@ export default function Landing() {
       <footer className="landing-footer">
         <span className="landing-brand landing-brand-sm">
           <span className="brand-icon brand-icon-sm" aria-hidden="true"><Pill size={16} /></span>
-          MedCare
+          ElderCare
         </span>
-        <p>{t('Medicine management for old-age homes.')} <span className="muted">{t('© 2026 MedCare · Photography via Unsplash')}</span></p>
+        <p>{t('Medicine management for old-age homes.')} <span className="muted">{t('© 2026 ElderCare · Photography via Unsplash')}</span></p>
       </footer>
     </div>
   );

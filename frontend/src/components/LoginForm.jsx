@@ -39,12 +39,12 @@ export default function LoginForm() {
 
   return (
     <form onSubmit={handleSubmit} className="login-form">
-      <h2>{t('Sign in to MedCare')}</h2>
+      <h2>{t('Sign in to ElderCare')}</h2>
       <p className="muted">{t('For managers, doctors and caregivers of the home.')}</p>
 
       <label htmlFor="email">{t('Email')}</label>
       <input id="email" type="email" autoComplete="username" value={email}
-             onChange={(e) => setEmail(e.target.value)} required placeholder="you@medcare.test" />
+             onChange={(e) => setEmail(e.target.value)} required placeholder="you@eldercare.test" />
 
       <label htmlFor="password">{t('Password')}</label>
       <input id="password" type="password" autoComplete="current-password" value={password}

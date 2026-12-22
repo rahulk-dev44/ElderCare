@@ -11,7 +11,7 @@ export default function ResidentQrModal({ resident, onClose }) {
   if (!resident) return null;
 
   const code = resident.wristband_code || `EC-RES-${String(resident.id).padStart(4, '0')}`;
-  const qrPayload = `MEDCARE:RES:${resident.id}:${code}`;
+  const qrPayload = `ELDERCARE:RES:${resident.id}:${code}`;
 
   function copyCode() {
     navigator.clipboard?.writeText(code)
